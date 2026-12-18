@@ -1,0 +1,3659 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mon code de correction — 4e année (PFEQ)</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts : Police arrondie, très lisible pour le primaire et les TNI -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- React 18 & ReactDOM 18 (UMD) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+
+  <!-- Babel Standalone -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>
+    Babel.registerPreset('react-classic', {
+      presets: [
+        [Babel.availablePresets['react'], { runtime: 'classic' }]
+      ]
+    });
+  </script>
+
+  <style>
+    body {
+      font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    h1, h2, h3, .font-display {
+      font-family: 'Fredoka', 'Nunito', sans-serif;
+    }
+
+    /* Animation de secousse en cas d'erreur */
+    @keyframes shakeError {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+    .animate-shake {
+      animation: shakeError 0.42s ease-in-out;
+    }
+
+    /* Animation d'apparition douce */
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.88); }
+      70% { transform: scale(1.04); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    .animate-pop {
+      animation: popIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Animation de tracé des flèches arrondies (lunettes d'accord) */
+    @keyframes drawArc {
+      0% {
+        stroke-dashoffset: 600;
+        opacity: 0.25;
+      }
+      100% {
+        stroke-dashoffset: 0;
+        opacity: 1;
+      }
+    }
+    .arc-animated {
+      stroke-dasharray: 600;
+      stroke-dashoffset: 0;
+      animation: drawArc 0.65s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+    }
+
+    /* Animation d'apparition de l'astérisque de doute orthographique */
+    @keyframes asteriskPop {
+      0% { opacity: 0; transform: translate(-50%, 6px) scale(0.5); }
+      70% { transform: translate(-50%, -2px) scale(1.18); }
+      100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+    .animate-asterisk {
+      animation: asteriskPop 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Soulignement net et épais des verbes conjugués */
+    .verb-underlined {
+      text-decoration: none;
+      box-shadow: inset 0 -5px 0 0 #e11d48;
+      padding-bottom: 3px;
+    }
+    .verb-underlined-compact {
+      text-decoration: none;
+      box-shadow: inset 0 -4px 0 0 #e11d48;
+      padding-bottom: 2px;
+    }
+
+    /* Animation confettis légers sur l'écran final */
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-8px); }
+    }
+    .animate-float {
+      animation: floatSlow 2.6s ease-in-out infinite;
+    }
+
+    /* Crochets typographiques des groupes du nom */
+    .gn-bracket {
+      font-family: 'Nunito', sans-serif;
+      font-weight: 900;
+      line-height: 1;
+      user-select: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-sky-50 via-white to-violet-50 text-slate-800 antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react-classic">
+    const { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } = React;
+
+    /* =========================================================================
+       1. SYNTHÈSE AUDIO (Web Audio API — sans fichier externe)
+       Génère des rétroactions sonores douces pour les élèves (succès, erreur,
+       étape réussie et célébration finale).
+       ========================================================================= */
+    let sharedAudioCtx = null;
+
+    const getAudioContext = () => {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+        sharedAudioCtx = new AudioCtx();
+      }
+      if (sharedAudioCtx.state === 'suspended') {
+        const resumeResult = sharedAudioCtx.resume();
+        if (resumeResult && typeof resumeResult.catch === 'function') {
+          resumeResult.catch(() => {});
+        }
+      }
+      return sharedAudioCtx;
+    };
+
+    const scheduleNote = (ctx, frequency, startOffset, duration, type = 'sine', volume = 0.08) => {
+      const now = ctx.currentTime + startOffset;
+      const oscillator = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(frequency, now);
+
+      gainNode.gain.setValueAtTime(0.0001, now);
+      gainNode.gain.linearRampToValueAtTime(volume, now + 0.015);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      oscillator.connect(gainNode);
+      gainNode.connect(ctx.destination);
+
+      oscillator.start(now);
+      oscillator.stop(now + duration + 0.02);
+    };
+
+    const playTone = (kind, enabled = true) => {
+      if (!enabled) return;
+      try {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+
+        if (kind === 'success') {
+          // Petit carillon ascendant doux (Mi5 -> Sol5)
+          scheduleNote(ctx, 659.25, 0, 0.14, 'sine', 0.07);
+          scheduleNote(ctx, 783.99, 0.08, 0.18, 'sine', 0.06);
+        } else if (kind === 'stepComplete') {
+          // Accord joyeux de validation d'étape (Do5 -> Mi5 -> Sol5)
+          scheduleNote(ctx, 523.25, 0, 0.16, 'triangle', 0.07);
+          scheduleNote(ctx, 659.25, 0.09, 0.16, 'triangle', 0.07);
+          scheduleNote(ctx, 783.99, 0.18, 0.28, 'sine', 0.08);
+        } else if (kind === 'error') {
+          // Double note grave et bienveillante pour signaler une erreur
+          scheduleNote(ctx, 240, 0, 0.14, 'triangle', 0.07);
+          scheduleNote(ctx, 185, 0.11, 0.2, 'triangle', 0.07);
+        } else if (kind === 'celebrate') {
+          // Fanfare lumineuse de réussite finale (Do5 -> Mi5 -> Sol5 -> Do6)
+          scheduleNote(ctx, 523.25, 0, 0.16, 'triangle', 0.07);
+          scheduleNote(ctx, 659.25, 0.1, 0.16, 'triangle', 0.07);
+          scheduleNote(ctx, 783.99, 0.2, 0.16, 'triangle', 0.07);
+          scheduleNote(ctx, 1046.5, 0.32, 0.42, 'sine', 0.09);
+        }
+      } catch (_err) {
+        // Ignore silencieusement si l'audio est bloqué par le navigateur
+      }
+    };
+
+    /* =========================================================================
+       2. DONNÉES PÉDAGOGIQUES — 15 NOUVELLES PHRASES EN 6 ÉTAPES (4e année)
+       Thème de l'école : Ponctuation, GN, Accords (Lunettes), Verbe(s),
+       Accord GNS -> Verbe, et Doute orthographique avec vérification dans Usito.
+       ========================================================================= */
+    const PRONOUN_OPTIONS = ['je', 'tu', 'il', 'elle', 'nous', 'vous', 'ils', 'elles'];
+
+    const SENTENCES = [
+      // --- NIVEAU 1 : 1 GN sujet + 1 verbe + 1 mot cible Usito (Phrases 1 à 5) ---
+      {
+        id: 1,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        gnsId: 's1-gn1',
+        gnsQuestion: 'Qui est-ce qui sourit chaleureusement ?',
+        gnsPronoun: 'elle',
+        gnsPerson: '3e p. s.',
+        hintStep1: 'Touche la majuscule « L » au tout début et le point final « . ».',
+        hintStep2: 'Encadre les 3 mots qui désignent la personne qui sourit.',
+        hintStep3: 'Touche le nom noyau (chef) qui commande l’accord de « La » et « gentille ».',
+        hintStep4: 'Quel mot exprime l’action qu’on peut encadrer par « ne … pas » ?',
+        hintStep5: 'Pose la question : « Qui est-ce qui sourit chaleureusement ? » et touche ce GN.',
+        hintStep6: 'Repère le mot long du métier avec « th » et « aire » pour mettre un * et le vérifier dans Usito.',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's1-gn1',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's1-w0', text: 'La', stem: 'La', ending: '', role: 'det', isFirstWord: true, dictLemma: 'le' },
+              { id: 's1-w1', text: 'gentille', stem: 'gentil', ending: 'le', role: 'adj', dictLemma: 'gentil' },
+              {
+                id: 's1-w2',
+                text: 'bibliothécaire',
+                stem: 'bibliothécaire',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'bibliothécaire',
+                isDoubtTarget: true,
+                doubtReason: 'Mot long avec accent aigu « é », « th » et finale « aire ».'
+              }
+            ]
+          },
+          { type: 'word', id: 's1-w3', text: 'sourit', isVerb: true, verbStem: 'souri', verbEnding: 't', verbEndingChoices: ['e', 't', 'ent'], roleLabel: 'verbe', dictLemma: 'sourire' },
+          { type: 'word', id: 's1-w4', text: 'chaleureusement', roleLabel: 'adverbe', dictLemma: 'chaleureusement' },
+          { type: 'punct', id: 's1-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 2,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        gnsId: 's2-gn1',
+        gnsQuestion: 'Qu’est-ce qui ouvre bientôt ?',
+        gnsPronoun: 'il',
+        gnsPerson: '3e p. s.',
+        hintStep1: 'Touche la majuscule « L » et le point d’exclamation « ! » à la fin.',
+        hintStep2: 'Encadre les 3 mots qui désignent le lieu sportif de l’école.',
+        hintStep3: 'Touche le nom chef dans le groupe du nom encadré.',
+        hintStep4: 'Quel mot peut être encadré par « ne … pas » ?',
+        hintStep5: 'Pose la question : « Qu’est-ce qui ouvre bientôt ? » et touche le GNS.',
+        hintStep6: 'Quel mot contient un « y » qui fait le son « i » ? Mets un * au-dessus !',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's2-gn1',
+            agreementCode: 'm.s.',
+            agreementLabel: 'Masculin singulier',
+            words: [
+              { id: 's2-w0', text: 'Le', stem: 'Le', ending: '', role: 'det', isFirstWord: true, dictLemma: 'le' },
+              { id: 's2-w1', text: 'grand', stem: 'grand', ending: '', role: 'adj', dictLemma: 'grand' },
+              {
+                id: 's2-w2',
+                text: 'gymnase',
+                stem: 'gymnase',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'gymnase',
+                isDoubtTarget: true,
+                doubtReason: 'Lettre « y » qui se prononce « i » et « s » entre deux voyelles.'
+              }
+            ]
+          },
+          { type: 'word', id: 's2-w3', text: 'ouvre', isVerb: true, verbStem: 'ouvr', verbEnding: 'e', verbEndingChoices: ['e', 't', 'ent'], roleLabel: 'verbe', dictLemma: 'ouvrir' },
+          { type: 'word', id: 's2-w4', text: 'bientôt', roleLabel: 'adverbe', dictLemma: 'bientôt' },
+          { type: 'punct', id: 's2-p1', text: '!', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 3,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        gnsId: 's3-gn1',
+        gnsQuestion: 'Qu’est-ce qui pèse lourd ?',
+        gnsPronoun: 'ils',
+        gnsPerson: '3e p. p.',
+        hintStep1: 'Touche le « M » majuscule au début et le point final.',
+        hintStep2: 'Sélectionne les 3 mots qui parlent des livres de référence.',
+        hintStep3: 'Touche le nom noyau (au pluriel) qui accorde « Mes » et « nouveaux ».',
+        hintStep4: 'Cherche le verbe conjugué qui se termine par « -ent ».',
+        hintStep5: 'Pose la question : « Qu’est-ce qui pèse lourd ? » et touche ce GNS au pluriel.',
+        hintStep6: 'Repère le mot qui contient « tion » et un double « n » pour le vérifier dans Usito.',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's3-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's3-w0', text: 'Mes', stem: 'Mes', ending: '', role: 'det', isFirstWord: true, dictLemma: 'mon' },
+              { id: 's3-w1', text: 'nouveaux', stem: 'nouveau', ending: 'x', role: 'adj', dictLemma: 'nouveau' },
+              {
+                id: 's3-w2',
+                text: 'dictionnaires',
+                stem: 'dictionnaire',
+                ending: 's',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'dictionnaire',
+                isDoubtTarget: true,
+                doubtReason: 'Contient le groupe « tion » (son « sion ») et un double « n ».'
+              }
+            ]
+          },
+          { type: 'word', id: 's3-w3', text: 'pèsent', isVerb: true, verbStem: 'pès', verbEnding: 'ent', verbEndingChoices: ['e', 'es', 'ent'], roleLabel: 'verbe', dictLemma: 'peser' },
+          { type: 'word', id: 's3-w4', text: 'lourd', roleLabel: 'adverbe', dictLemma: 'lourd' },
+          { type: 'punct', id: 's3-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 4,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        gnsId: 's4-gn1',
+        gnsQuestion: 'Qu’est-ce qui saute loin ?',
+        gnsPronoun: 'elle',
+        gnsPerson: '3e p. s.',
+        hintStep1: 'Touche le « U » majuscule et le point final.',
+        hintStep2: 'Attention ! Ce GN compte 4 mots : un déterminant, un nom et DEUX adjectifs.',
+        hintStep3: 'Le nom chef est entre « petite » et « verte ».',
+        hintStep4: 'Quel mot exprime l’action de bondir ?',
+        hintStep5: 'Pose la question : « Qu’est-ce qui saute loin ? » et touche ce GNS.',
+        hintStep6: 'Trouve le nom de l’animal finissant par le son « ouille » pour le vérifier dans Usito.',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's4-gn1',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's4-w0', text: 'Une', stem: 'Une', ending: '', role: 'det', isFirstWord: true, dictLemma: 'un' },
+              { id: 's4-w1', text: 'petite', stem: 'petit', ending: 'e', role: 'adj', dictLemma: 'petit' },
+              {
+                id: 's4-w2',
+                text: 'grenouille',
+                stem: 'grenouille',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'grenouille',
+                isDoubtTarget: true,
+                doubtReason: 'Le son « ouille » au féminin s’écrit « o-u-i-l-l-e ».'
+              },
+              { id: 's4-w3', text: 'verte', stem: 'vert', ending: 'e', role: 'adj', dictLemma: 'vert' }
+            ]
+          },
+          { type: 'word', id: 's4-w4', text: 'saute', isVerb: true, verbStem: 'saut', verbEnding: 'e', verbEndingChoices: ['e', 'es', 'ent'], roleLabel: 'verbe', dictLemma: 'sauter' },
+          { type: 'word', id: 's4-w5', text: 'loin', roleLabel: 'adverbe', dictLemma: 'loin' },
+          { type: 'punct', id: 's4-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 5,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        gnsId: 's5-gn1',
+        gnsQuestion: 'Qu’est-ce qui fonctionne encore ?',
+        gnsPronoun: 'ils',
+        gnsPerson: '3e p. p.',
+        hintStep1: 'Touche le « C » majuscule et le point final.',
+        hintStep2: 'Encadre les 3 mots qui parlent des machines de la classe.',
+        hintStep3: 'Touche le nom noyau masculin pluriel.',
+        hintStep4: 'Quel mot peut être encadré par « ne … pas » ?',
+        hintStep5: 'Pose la question : « Qu’est-ce qui fonctionne encore ? » et touche ce GNS.',
+        hintStep6: 'Regarde bien le verbe : il contient « tion » et un double « n ». Mets un * !',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's5-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's5-w0', text: 'Ces', stem: 'Ces', ending: '', role: 'det', isFirstWord: true, dictLemma: 'ce' },
+              { id: 's5-w1', text: 'anciens', stem: 'ancien', ending: 's', role: 'adj', dictLemma: 'ancien' },
+              { id: 's5-w2', text: 'ordinateurs', stem: 'ordinateur', ending: 's', role: 'nom', isNucleus: true, dictLemma: 'ordinateur' }
+            ]
+          },
+          {
+            type: 'word',
+            id: 's5-w3',
+            text: 'fonctionnent',
+            isVerb: true,
+            verbStem: 'fonctionn',
+            verbEnding: 'ent',
+            verbEndingChoices: ['e', 'ons', 'ent'],
+            roleLabel: 'verbe',
+            dictLemma: 'fonctionner',
+            isDoubtTarget: true,
+            doubtReason: 'Contient « tion » (son « sion ») et un double « n » avant « ent ».'
+          },
+          { type: 'word', id: 's5-w4', text: 'encore', roleLabel: 'adverbe', dictLemma: 'encore' },
+          { type: 'punct', id: 's5-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+
+      // --- NIVEAU 2 : Virgule + 2 GN (GNS à distinguer du 2e GN) (Phrases 6 à 11) ---
+      {
+        id: 6,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        gnsId: 's6-gn1',
+        gnsQuestion: 'Qui est-ce qui visitera un immense aquarium ?',
+        gnsPronoun: 'ils',
+        gnsPerson: '3e p. p.',
+        hintStep1: 'Il y a 3 éléments : la majuscule « D », la virgule « , » et le point « . ».',
+        hintStep2: 'Il y a DEUX GN : un avant le verbe et un après le verbe.',
+        hintStep3: 'Touche le nom chef dans chacun des 2 GN encadrés.',
+        hintStep4: 'Quel mot est conjugué au futur avec « -ont » ?',
+        hintStep5: 'Attention : ne choisis pas le GN après le verbe ! Qui fait la visite ?',
+        hintStep6: 'Quel mot se termine par « um » qui se prononce « om » ? Vérifie-le dans Usito !',
+        segments: [
+          { type: 'word', id: 's6-w0', text: 'Demain', roleLabel: 'adverbe', isFirstWord: true, dictLemma: 'demain' },
+          { type: 'punct', id: 's6-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's6-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's6-w1', text: 'les', stem: 'les', ending: '', role: 'det', dictLemma: 'le' },
+              { id: 's6-w2', text: 'élèves', stem: 'élève', ending: 's', role: 'nom', isNucleus: true, dictLemma: 'élève' },
+              { id: 's6-w3', text: 'attentifs', stem: 'attentif', ending: 's', role: 'adj', dictLemma: 'attentif' }
+            ]
+          },
+          { type: 'word', id: 's6-w4', text: 'visiteront', isVerb: true, verbStem: 'visiter', verbEnding: 'ont', verbEndingChoices: ['a', 'ons', 'ont'], roleLabel: 'verbe', dictLemma: 'visiter' },
+          {
+            type: 'gn',
+            gnId: 's6-gn2',
+            agreementCode: 'm.s.',
+            agreementLabel: 'Masculin singulier',
+            words: [
+              { id: 's6-w5', text: 'un', stem: 'un', ending: '', role: 'det', dictLemma: 'un' },
+              { id: 's6-w6', text: 'immense', stem: 'immense', ending: '', role: 'adj', dictLemma: 'immense' },
+              {
+                id: 's6-w7',
+                text: 'aquarium',
+                stem: 'aquarium',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'aquarium',
+                isDoubtTarget: true,
+                doubtReason: 'Le « qu » se prononce « kw » et la finale « um » se prononce « om ».'
+              }
+            ]
+          },
+          { type: 'punct', id: 's6-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 7,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        gnsId: 's7-gn1',
+        gnsQuestion: 'Qui est-ce qui choisit une grosse encyclopédie ?',
+        gnsPronoun: 'elle',
+        gnsPerson: '3e p. s.',
+        hintStep1: 'Touche la majuscule « S », la virgule « , » et le point « . ».',
+        hintStep2: 'Encadre les 2 GN autour du verbe « choisit ».',
+        hintStep3: 'Trouve le nom noyau de chaque GN (« cousine » et « encyclopédie »).',
+        hintStep4: 'Quel mot exprime l’action de sélectionner un livre ?',
+        hintStep5: 'Pose la question : « Qui est-ce qui choisit une grosse encyclopédie ? »',
+        hintStep6: 'Repère le nom du grand livre qui contient un « y » et se termine par « ie ».',
+        segments: [
+          { type: 'word', id: 's7-w0', text: 'Souvent', roleLabel: 'adverbe', isFirstWord: true, dictLemma: 'souvent' },
+          { type: 'punct', id: 's7-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's7-gn1',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's7-w1', text: 'ma', stem: 'ma', ending: '', role: 'det', dictLemma: 'mon' },
+              { id: 's7-w2', text: 'cousine', stem: 'cousine', ending: '', role: 'nom', isNucleus: true, dictLemma: 'cousine' },
+              { id: 's7-w3', text: 'curieuse', stem: 'curieus', ending: 'e', role: 'adj', dictLemma: 'curieux' }
+            ]
+          },
+          { type: 'word', id: 's7-w4', text: 'choisit', isVerb: true, verbStem: 'choisi', verbEnding: 't', verbEndingChoices: ['s', 't', 'ent'], roleLabel: 'verbe', dictLemma: 'choisir' },
+          {
+            type: 'gn',
+            gnId: 's7-gn2',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's7-w5', text: 'une', stem: 'une', ending: '', role: 'det', dictLemma: 'un' },
+              { id: 's7-w6', text: 'grosse', stem: 'gros', ending: 'se', role: 'adj', dictLemma: 'gros' },
+              {
+                id: 's7-w7',
+                text: 'encyclopédie',
+                stem: 'encyclopédie',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'encyclopédie',
+                isDoubtTarget: true,
+                doubtReason: 'Son « en », lettre « y » et « e » muet final après « é ».'
+              }
+            ]
+          },
+          { type: 'punct', id: 's7-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 8,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        gnsId: 's8-gn1',
+        gnsQuestion: 'Qui est-ce qui nettoie son objectif brillant ?',
+        gnsPronoun: 'il',
+        gnsPerson: '3e p. s.',
+        hintStep1: 'Touche la majuscule « L » au début et le point final.',
+        hintStep2: 'Encadre les 2 GN : avant et après le verbe « nettoie ».',
+        hintStep3: 'Touche les 2 noms noyaux dans les groupes du nom.',
+        hintStep4: 'Quel mot exprime l’action de rendre propre ?',
+        hintStep5: 'Qui est-ce qui nettoie son objectif brillant ?',
+        hintStep6: 'Repère le mot avec DEUX « ph » qui se prononcent « f » !',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's8-gn1',
+            agreementCode: 'm.s.',
+            agreementLabel: 'Masculin singulier',
+            words: [
+              { id: 's8-w0', text: 'Le', stem: 'Le', ending: '', role: 'det', isFirstWord: true, dictLemma: 'le' },
+              { id: 's8-w1', text: 'jeune', stem: 'jeune', ending: '', role: 'adj', dictLemma: 'jeune' },
+              {
+                id: 's8-w2',
+                text: 'photographe',
+                stem: 'photographe',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'photographe',
+                isDoubtTarget: true,
+                doubtReason: 'Contient deux groupes « ph » qui se prononcent comme « f ».'
+              }
+            ]
+          },
+          { type: 'word', id: 's8-w3', text: 'nettoie', isVerb: true, verbStem: 'nettoi', verbEnding: 'e', verbEndingChoices: ['e', 'es', 'ent'], roleLabel: 'verbe', dictLemma: 'nettoyer' },
+          {
+            type: 'gn',
+            gnId: 's8-gn2',
+            agreementCode: 'm.s.',
+            agreementLabel: 'Masculin singulier',
+            words: [
+              { id: 's8-w4', text: 'son', stem: 'son', ending: '', role: 'det', dictLemma: 'son' },
+              { id: 's8-w5', text: 'objectif', stem: 'objectif', ending: '', role: 'nom', isNucleus: true, dictLemma: 'objectif' },
+              { id: 's8-w6', text: 'brillant', stem: 'brillant', ending: '', role: 'adj', dictLemma: 'brillant' }
+            ]
+          },
+          { type: 'punct', id: 's8-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 9,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        gnsId: 's9-gn1',
+        gnsQuestion: 'Qui est-ce qui construit un joli théâtre ?',
+        gnsPronoun: 'ils',
+        gnsPerson: '3e p. p.',
+        hintStep1: 'N’oublie aucun signe : le « A » majuscule, la virgule et le point final.',
+        hintStep2: 'Encadre les 2 GN autour du verbe « construisent ».',
+        hintStep3: 'Touche le nom noyau dans chacun des 2 GN.',
+        hintStep4: 'Quel mot exprime l’action de bâtir ?',
+        hintStep5: 'Touche le GNS qui commande la terminaison « -ent » du verbe.',
+        hintStep6: 'Il y a 2 mots pièges à vérifier dans Usito : un avec « ch » (= k) et un avec « th » et « â » !',
+        segments: [
+          { type: 'word', id: 's9-w0', text: "Aujourd'hui", roleLabel: 'adverbe', isFirstWord: true, dictLemma: "aujourd'hui" },
+          { type: 'punct', id: 's9-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's9-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's9-w1', text: 'les', stem: 'les', ending: '', role: 'det', dictLemma: 'le' },
+              { id: 's9-w2', text: 'petits', stem: 'petit', ending: 's', role: 'adj', dictLemma: 'petit' },
+              {
+                id: 's9-w3',
+                text: 'architectes',
+                stem: 'architecte',
+                ending: 's',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'architecte',
+                isDoubtTarget: true,
+                doubtReason: 'Le groupe « ch » se prononce « k » dans ce mot.'
+              }
+            ]
+          },
+          { type: 'word', id: 's9-w4', text: 'construisent', isVerb: true, verbStem: 'construis', verbEnding: 'ent', verbEndingChoices: ['e', 'ons', 'ent'], roleLabel: 'verbe', dictLemma: 'construire' },
+          {
+            type: 'gn',
+            gnId: 's9-gn2',
+            agreementCode: 'm.s.',
+            agreementLabel: 'Masculin singulier',
+            words: [
+              { id: 's9-w5', text: 'un', stem: 'un', ending: '', role: 'det', dictLemma: 'un' },
+              { id: 's9-w6', text: 'joli', stem: 'joli', ending: '', role: 'adj', dictLemma: 'joli' },
+              {
+                id: 's9-w7',
+                text: 'théâtre',
+                stem: 'théâtre',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'théâtre',
+                isDoubtTarget: true,
+                doubtReason: 'Commence par « th » et porte un accent circonflexe sur le « â ».'
+              }
+            ]
+          },
+          { type: 'punct', id: 's9-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 10,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        gnsId: 's10-gn1',
+        gnsQuestion: 'Qui est-ce qui range le matériel scolaire ?',
+        gnsPronoun: 'elles',
+        gnsPerson: '3e p. p.',
+        hintStep1: 'Touche le « N » majuscule au début et le point final.',
+        hintStep2: 'Encadre les 2 GN : avant et après « rangent ».',
+        hintStep3: 'Touche les 2 noms noyaux (« enseignantes » et « matériel »).',
+        hintStep4: 'Quel mot exprime l’action de mettre en ordre ?',
+        hintStep5: 'Qui est-ce qui range le matériel scolaire ?',
+        hintStep6: 'Repère l’adjectif qui contient le son « eille » avec un double « l ».',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's10-gn1',
+            agreementCode: 'f.p.',
+            agreementLabel: 'Féminin pluriel',
+            words: [
+              { id: 's10-w0', text: 'Nos', stem: 'Nos', ending: '', role: 'det', isFirstWord: true, dictLemma: 'notre' },
+              {
+                id: 's10-w1',
+                text: 'merveilleuses',
+                stem: 'merveilleus',
+                ending: 'es',
+                role: 'adj',
+                dictLemma: 'merveilleux',
+                isDoubtTarget: true,
+                doubtReason: 'Le son « eille » s’écrit avec un double « l » (« e-i-l-l-e »).'
+              },
+              { id: 's10-w2', text: 'enseignantes', stem: 'enseignant', ending: 'es', role: 'nom', isNucleus: true, dictLemma: 'enseignant' }
+            ]
+          },
+          { type: 'word', id: 's10-w3', text: 'rangent', isVerb: true, verbStem: 'rang', verbEnding: 'ent', verbEndingChoices: ['e', 'ons', 'ent'], roleLabel: 'verbe', dictLemma: 'ranger' },
+          {
+            type: 'gn',
+            gnId: 's10-gn2',
+            agreementCode: 'm.s.',
+            agreementLabel: 'Masculin singulier',
+            words: [
+              { id: 's10-w4', text: 'le', stem: 'le', ending: '', role: 'det', dictLemma: 'le' },
+              { id: 's10-w5', text: 'matériel', stem: 'matériel', ending: '', role: 'nom', isNucleus: true, dictLemma: 'matériel' },
+              { id: 's10-w6', text: 'scolaire', stem: 'scolaire', ending: '', role: 'adj', dictLemma: 'scolaire' }
+            ]
+          },
+          { type: 'punct', id: 's10-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 11,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        gnsId: 's11-gn1',
+        gnsQuestion: 'Qui est-ce qui joue une belle symphonie ?',
+        gnsPronoun: 'il',
+        gnsPerson: '3e p. s.',
+        hintStep1: 'Touche le « P » majuscule, la virgule et le point final.',
+        hintStep2: 'Encadre les 2 GN autour du verbe « joue ».',
+        hintStep3: 'Touche le nom noyau dans les deux GN (« orchestre » et « symphonie »).',
+        hintStep4: 'Quel mot exprime l’action de faire de la musique ?',
+        hintStep5: 'Attention : « orchestre » est singulier (il), même s’il y a plusieurs musiciens !',
+        hintStep6: 'Il y a 2 mots de musique à vérifier dans Usito : un avec « ch » (= k) et un avec « y » et « ph » !',
+        segments: [
+          { type: 'word', id: 's11-w0', text: 'Parfois', roleLabel: 'adverbe', isFirstWord: true, dictLemma: 'parfois' },
+          { type: 'punct', id: 's11-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's11-gn1',
+            agreementCode: 'm.s.',
+            agreementLabel: 'Masculin singulier',
+            words: [
+              { id: 's11-w1', text: 'notre', stem: 'notre', ending: '', role: 'det', dictLemma: 'notre' },
+              { id: 's11-w2', text: 'jeune', stem: 'jeune', ending: '', role: 'adj', dictLemma: 'jeune' },
+              {
+                id: 's11-w3',
+                text: 'orchestre',
+                stem: 'orchestre',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'orchestre',
+                isDoubtTarget: true,
+                doubtReason: 'Le « ch » se prononce « k » dans ce mot d’origine grecque.'
+              }
+            ]
+          },
+          { type: 'word', id: 's11-w4', text: 'joue', isVerb: true, verbStem: 'jou', verbEnding: 'e', verbEndingChoices: ['e', 'es', 'ent'], roleLabel: 'verbe', dictLemma: 'jouer' },
+          {
+            type: 'gn',
+            gnId: 's11-gn2',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's11-w5', text: 'une', stem: 'une', ending: '', role: 'det', dictLemma: 'un' },
+              { id: 's11-w6', text: 'belle', stem: 'bell', ending: 'e', role: 'adj', dictLemma: 'beau' },
+              {
+                id: 's11-w7',
+                text: 'symphonie',
+                stem: 'symphonie',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'symphonie',
+                isDoubtTarget: true,
+                doubtReason: 'Contient « y », « m » devant « p », « ph » et un « e » muet final.'
+              }
+            ]
+          },
+          { type: 'punct', id: 's11-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+
+      // --- NIVEAU 3 : Expert — 2 mots cibles Usito et phrases à 2 verbes ! (Phrases 12 à 15) ---
+      {
+        id: 12,
+        level: 3,
+        levelLabel: 'Niveau 3 • Expert',
+        gnsId: 's12-gn1',
+        gnsQuestion: 'Qui est-ce qui observe une planète lointaine ?',
+        gnsPronoun: 'ils',
+        gnsPerson: '3e p. p.',
+        hintStep1: 'Repère la majuscule « M », la virgule « , » et le point « . ».',
+        hintStep2: 'Trouve les 2 GN : un de 3 mots avant le verbe et un de 3 mots après.',
+        hintStep3: 'Touche les 2 noms noyaux (« astronomes » et « planète »).',
+        hintStep4: 'Quel mot exprime l’action de regarder attentivement ?',
+        hintStep5: 'Touche le GNS au pluriel qui commande le « -ent » de « observent ».',
+        hintStep6: 'Vérifie le mot savant « astronomes » et l’accent grave dans « planète » dans Usito.',
+        segments: [
+          { type: 'word', id: 's12-w0', text: 'Maintenant', roleLabel: 'adverbe', isFirstWord: true, dictLemma: 'maintenant' },
+          { type: 'punct', id: 's12-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's12-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's12-w1', text: 'les', stem: 'les', ending: '', role: 'det', dictLemma: 'le' },
+              { id: 's12-w2', text: 'curieux', stem: 'curieu', ending: 'x', role: 'adj', dictLemma: 'curieux' },
+              {
+                id: 's12-w3',
+                text: 'astronomes',
+                stem: 'astronome',
+                ending: 's',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'astronome',
+                isDoubtTarget: true,
+                doubtReason: 'Mot savant formé de « astro- » (étoile) et « -nome ».'
+              }
+            ]
+          },
+          { type: 'word', id: 's12-w4', text: 'observent', isVerb: true, verbStem: 'observ', verbEnding: 'ent', verbEndingChoices: ['e', 'ez', 'ent'], roleLabel: 'verbe', dictLemma: 'observer' },
+          {
+            type: 'gn',
+            gnId: 's12-gn2',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's12-w5', text: 'une', stem: 'une', ending: '', role: 'det', dictLemma: 'un' },
+              {
+                id: 's12-w6',
+                text: 'planète',
+                stem: 'planète',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'planète',
+                isDoubtTarget: true,
+                doubtReason: 'Attention à l’accent grave sur le « è » (et non un accent aigu) !'
+              },
+              { id: 's12-w7', text: 'lointaine', stem: 'lointain', ending: 'e', role: 'adj', dictLemma: 'lointain' }
+            ]
+          },
+          { type: 'punct', id: 's12-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 13,
+        level: 3,
+        levelLabel: 'Niveau 3 • Expert',
+        gnsId: 's13-gn1',
+        gnsQuestion: 'Qu’est-ce qui devient un magnifique papillon ?',
+        gnsPronoun: 'elle',
+        gnsPerson: '3e p. s.',
+        hintStep1: 'Touche le « L » majuscule, la virgule « , » et le point final.',
+        hintStep2: 'Encadre les 2 GN : avant et après le verbe « devient ».',
+        hintStep3: 'Touche les 2 noms noyaux (« chenille » et « papillon »).',
+        hintStep4: 'Quel mot exprime le changement d’état ?',
+        hintStep5: 'Pose la question : « Qu’est-ce qui devient un magnifique papillon ? »',
+        hintStep6: 'Il y a 2 mots avec « gn » et double « l » dans le deuxième GN !',
+        segments: [
+          { type: 'word', id: 's13-w0', text: 'Lentement', roleLabel: 'adverbe', isFirstWord: true, dictLemma: 'lentement' },
+          { type: 'punct', id: 's13-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's13-gn1',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's13-w1', text: 'une', stem: 'une', ending: '', role: 'det', dictLemma: 'un' },
+              { id: 's13-w2', text: 'chenille', stem: 'chenille', ending: '', role: 'nom', isNucleus: true, dictLemma: 'chenille' },
+              { id: 's13-w3', text: 'velue', stem: 'velu', ending: 'e', role: 'adj', dictLemma: 'velu' }
+            ]
+          },
+          { type: 'word', id: 's13-w4', text: 'devient', isVerb: true, verbStem: 'devien', verbEnding: 't', verbEndingChoices: ['s', 't', 'nent'], roleLabel: 'verbe', dictLemma: 'devenir' },
+          {
+            type: 'gn',
+            gnId: 's13-gn2',
+            agreementCode: 'm.s.',
+            agreementLabel: 'Masculin singulier',
+            words: [
+              { id: 's13-w5', text: 'un', stem: 'un', ending: '', role: 'det', dictLemma: 'un' },
+              {
+                id: 's13-w6',
+                text: 'magnifique',
+                stem: 'magnifique',
+                ending: '',
+                role: 'adj',
+                dictLemma: 'magnifique',
+                isDoubtTarget: true,
+                doubtReason: 'Contient le digramme « gn » et la finale « que ».'
+              },
+              {
+                id: 's13-w7',
+                text: 'papillon',
+                stem: 'papillon',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'papillon',
+                isDoubtTarget: true,
+                doubtReason: 'Le son « y » au milieu s’écrit avec un double « l » (« i-l-l »).'
+              }
+            ]
+          },
+          { type: 'punct', id: 's13-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 14,
+        level: 3,
+        levelLabel: 'Niveau 3 • Expert',
+        gnsId: 's14-gn1',
+        gnsQuestion: 'Qui est-ce qui chante et applaudit ?',
+        gnsPronoun: 'ils',
+        gnsPerson: '3e p. p.',
+        hintStep1: 'Touche le « E » majuscule, la virgule et le point d’exclamation « ! ».',
+        hintStep2: 'Encadre les 3 mots du groupe du nom (« les joyeux choristes »).',
+        hintStep3: 'Touche le nom chef dans ce GN au masculin pluriel.',
+        hintStep4: 'Défi : il y a DEUX verbes conjugués dans cette phrase ! Souligne-les tous les deux.',
+        hintStep5: 'Un seul GNS accorde les DEUX verbes ! Touche ce GNS.',
+        hintStep6: 'Trouve le nom avec « ch » (= k) et le verbe avec double « p » et double « s ».',
+        segments: [
+          { type: 'word', id: 's14-w0', text: 'Ensemble', roleLabel: 'adverbe', isFirstWord: true, dictLemma: 'ensemble' },
+          { type: 'punct', id: 's14-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's14-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's14-w1', text: 'les', stem: 'les', ending: '', role: 'det', dictLemma: 'le' },
+              { id: 's14-w2', text: 'joyeux', stem: 'joyeu', ending: 'x', role: 'adj', dictLemma: 'joyeux' },
+              {
+                id: 's14-w3',
+                text: 'choristes',
+                stem: 'choriste',
+                ending: 's',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'choriste',
+                isDoubtTarget: true,
+                doubtReason: 'Le groupe « ch » se prononce « k » comme dans « chorale ».'
+              }
+            ]
+          },
+          { type: 'word', id: 's14-w4', text: 'chantent', isVerb: true, verbStem: 'chant', verbEnding: 'ent', verbEndingChoices: ['e', 'ons', 'ent'], roleLabel: 'verbe', dictLemma: 'chanter' },
+          { type: 'word', id: 's14-w5', text: 'et', roleLabel: 'conjonction', dictLemma: 'et' },
+          {
+            type: 'word',
+            id: 's14-w6',
+            text: 'applaudissent',
+            isVerb: true,
+            verbStem: 'applaudiss',
+            verbEnding: 'ent',
+            verbEndingChoices: ['e', 'ez', 'ent'],
+            roleLabel: 'verbe',
+            dictLemma: 'applaudir',
+            isDoubtTarget: true,
+            doubtReason: 'Double « p » au début et double « s » avant la terminaison « ent ».'
+          },
+          { type: 'punct', id: 's14-p2', text: '!', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 15,
+        level: 3,
+        levelLabel: 'Niveau 3 • Expert',
+        gnsId: 's15-gn1',
+        gnsQuestion: 'Qui est-ce qui trébuche mais gagne la médaille brillante ?',
+        gnsPronoun: 'elle',
+        gnsPerson: '3e p. s.',
+        hintStep1: 'Dernière phrase ! Touche le « B » majuscule, la virgule et le point final.',
+        hintStep2: 'Encadre les 2 GN (un au début après la virgule et un à la fin).',
+        hintStep3: 'Touche les 2 noms noyaux (« athlète » et « médaille »).',
+        hintStep4: 'Défi final : trouve et souligne les DEUX verbes conjugués séparés par « mais » !',
+        hintStep5: 'Touche le GNS féminin singulier qui accorde les DEUX verbes.',
+        hintStep6: 'Repère le mot avec « th » + « è » et le mot avec le son « aille » (double « l ») !',
+        segments: [
+          { type: 'word', id: 's15-w0', text: 'Brusquement', roleLabel: 'adverbe', isFirstWord: true, dictLemma: 'brusquement' },
+          { type: 'punct', id: 's15-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's15-gn1',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's15-w1', text: 'la', stem: 'la', ending: '', role: 'det', dictLemma: 'le' },
+              { id: 's15-w2', text: 'jeune', stem: 'jeune', ending: '', role: 'adj', dictLemma: 'jeune' },
+              {
+                id: 's15-w3',
+                text: 'athlète',
+                stem: 'athlète',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'athlète',
+                isDoubtTarget: true,
+                doubtReason: 'Contient un « h » muet après le « t » (« th ») et un accent grave « è ».'
+              }
+            ]
+          },
+          { type: 'word', id: 's15-w4', text: 'trébuche', isVerb: true, verbStem: 'trébuch', verbEnding: 'e', verbEndingChoices: ['e', 'es', 'ent'], roleLabel: 'verbe', dictLemma: 'trébucher' },
+          { type: 'word', id: 's15-w5', text: 'mais', roleLabel: 'conjonction', dictLemma: 'mais' },
+          { type: 'word', id: 's15-w6', text: 'gagne', isVerb: true, verbStem: 'gagn', verbEnding: 'e', verbEndingChoices: ['e', 'es', 'ent'], roleLabel: 'verbe', dictLemma: 'gagner' },
+          {
+            type: 'gn',
+            gnId: 's15-gn2',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's15-w7', text: 'la', stem: 'la', ending: '', role: 'det', dictLemma: 'le' },
+              {
+                id: 's15-w8',
+                text: 'médaille',
+                stem: 'médaille',
+                ending: '',
+                role: 'nom',
+                isNucleus: true,
+                dictLemma: 'médaille',
+                isDoubtTarget: true,
+                doubtReason: 'Accent aigu « é » et finale « aille » avec double « l ».'
+              },
+              { id: 's15-w9', text: 'brillante', stem: 'brillant', ending: 'e', role: 'adj', dictLemma: 'brillant' }
+            ]
+          },
+          { type: 'punct', id: 's15-p2', text: '.', punctKind: 'point' }
+        ]
+      }
+    ];
+
+    /* =========================================================================
+       3. ICÔNES SVG INTERNES (Fiables hors-ligne, haute netteté sur TNI)
+       ========================================================================= */
+    const IconCheck = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+      </svg>
+    );
+
+    const IconLightbulb = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+      </svg>
+    );
+
+    const IconSoundOn = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+      </svg>
+    );
+
+    const IconSoundOff = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+      </svg>
+    );
+
+    const IconArrowRight = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+      </svg>
+    );
+
+    const IconArrowLeft = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M11 17l-5-5m0 0l5-5m-5 5h12" />
+      </svg>
+    );
+
+    const IconCrown = ({ className = 'w-4 h-4' }) => (
+      <svg className={className} fill="currentColor" viewBox="0 0 24 24">
+        <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z" />
+      </svg>
+    );
+
+    const IconStar = ({ filled = true, className = 'w-6 h-6' }) => (
+      <svg className={className} fill={filled ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+      </svg>
+    );
+
+    const IconRefresh = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+      </svg>
+    );
+
+    const IconExternalLink = ({ className = 'w-4 h-4' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+      </svg>
+    );
+
+    const IconBook = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+      </svg>
+    );
+
+    // Construit l'URL directe vers la définition dans le dictionnaire Usito (UdeS)
+    const getUsitoUrl = (lemma) => {
+      const cleaned = (lemma || '').trim().toLowerCase();
+      return `https://usito.usherbrooke.ca/d%C3%A9finitions/${encodeURIComponent(cleaned)}`;
+    };
+
+    /* =========================================================================
+       4. COMPOSANT : GROUPE DU NOM AVEC FLÈCHES ARRONDIESSVG ("LUNETTES")
+       Calcule dynamiquement les coordonnées exactes à partir de la FIN du nom
+       vers le déterminant et la terminaison de chaque adjectif du GN.
+       Supporte également l'étiquette GNS (étape 5) et l'astérisque * (étape 6)
+       sans jamais abaisser les mots de leur ligne de base.
+       ========================================================================= */
+    const GnBlock = ({
+      gn,
+      currentStep,
+      foundPunctIds,
+      selectedGnWords,
+      isGnFramed,
+      isNucleusFound,
+      isGnsMatched = false,
+      pronounAbove = '',
+      doubtCheckedMap = {},
+      wrongTokenKey,
+      onClickCapital,
+      onClickWord,
+      showRolesBelow = false,
+      compact = false
+    }) => {
+      const containerRef = useRef(null);
+      const anchorEndRef = useRef(null);
+      const targetRefs = useRef({});
+      const [arcs, setArcs] = useState([]);
+      const [svgSize, setSvgSize] = useState({ width: 0, height: 0 });
+      const markerId = `gn-arrow-${gn.gnId}`;
+
+      const computeArcs = useCallback(() => {
+        if (!isNucleusFound || !containerRef.current || !anchorEndRef.current) {
+          setArcs((prev) => (prev.length === 0 ? prev : []));
+          return;
+        }
+
+        const cRect = containerRef.current.getBoundingClientRect();
+        if (cRect.width === 0 || cRect.height === 0) return;
+
+        const aRect = anchorEndRef.current.getBoundingClientRect();
+        const startX = aRect.left - cRect.left + aRect.width / 2;
+        const startY = aRect.top - cRect.top - 2;
+
+        const nextArcs = [];
+        gn.words.forEach((word) => {
+          if (word.isNucleus) return;
+          const tEl = targetRefs.current[word.id];
+          if (!tEl) return;
+          const tRect = tEl.getBoundingClientRect();
+          if (tRect.width === 0 && tRect.height === 0) return;
+
+          const endX = tRect.left - cRect.left + tRect.width / 2;
+          const endY = tRect.top - cRect.top - 2;
+          const dx = Math.abs(endX - startX);
+          const archHeight = Math.min(compact ? 54 : 86, (compact ? 26 : 38) + dx * 0.22);
+          const midX = (startX + endX) / 2;
+          const controlY = Math.min(startY, endY) - archHeight;
+
+          nextArcs.push({
+            id: `${gn.gnId}-${word.id}`,
+            startX,
+            startY,
+            endX,
+            endY,
+            d: `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${midX.toFixed(1)} ${controlY.toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`
+          });
+        });
+
+        const nextWidth = Math.ceil(cRect.width);
+        const nextHeight = Math.ceil(cRect.height);
+
+        setSvgSize((prev) =>
+          prev.width === nextWidth && prev.height === nextHeight
+            ? prev
+            : { width: nextWidth, height: nextHeight }
+        );
+
+        setArcs((prev) => {
+          if (
+            prev.length === nextArcs.length &&
+            prev.every((p, i) => p.id === nextArcs[i].id && p.d === nextArcs[i].d)
+          ) {
+            return prev;
+          }
+          return nextArcs;
+        });
+      }, [isNucleusFound, gn.gnId, gn.words, compact]);
+
+      useLayoutEffect(() => {
+        let cancelled = false;
+        const safeCompute = () => {
+          if (!cancelled) computeArcs();
+        };
+
+        safeCompute();
+
+        const timerId = window.setTimeout(safeCompute, 60);
+        let observer = null;
+        if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+          observer = new ResizeObserver(safeCompute);
+          observer.observe(containerRef.current);
+        }
+        window.addEventListener('resize', safeCompute);
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(safeCompute).catch(() => {});
+        }
+
+        return () => {
+          cancelled = true;
+          window.clearTimeout(timerId);
+          if (observer) observer.disconnect();
+          window.removeEventListener('resize', safeCompute);
+        };
+      }, [computeArcs, selectedGnWords.length, isGnFramed, showRolesBelow, isGnsMatched, pronounAbove]);
+
+      const wrapperClass = `relative inline-flex items-baseline flex-wrap sm:flex-nowrap rounded-2xl transition-all duration-300 ${
+        isGnFramed
+          ? compact
+            ? 'gap-x-1 px-1.5 pt-4 pb-5 border-2 '
+            : 'gap-x-1.5 sm:gap-x-2 px-2 sm:px-3 pt-6 pb-6 border-2 '
+          : 'gap-x-1.5 sm:gap-x-2 px-1 py-1 '
+      }${
+        isGnsMatched
+          ? 'bg-emerald-50/90 border-emerald-500 shadow-md shadow-emerald-100'
+          : isNucleusFound
+          ? 'bg-violet-50/90 border-violet-400 shadow-sm'
+          : isGnFramed
+          ? 'bg-blue-50/90 border-blue-400 shadow-sm'
+          : ''
+      }`;
+
+      return (
+        <span ref={containerRef} className={wrapperClass}>
+          {/* Calque SVG des flèches arrondies (« lunettes d'accord ») */}
+          {isNucleusFound && arcs.length > 0 && (
+            <svg
+              width={svgSize.width}
+              height={svgSize.height}
+              overflow="visible"
+              className="pointer-events-none absolute inset-0 z-10"
+              aria-hidden="true"
+            >
+              <defs>
+                <marker
+                  id={markerId}
+                  viewBox="0 0 10 10"
+                  refX="7"
+                  refY="5"
+                  markerWidth={compact ? '5.5' : '6.5'}
+                  markerHeight={compact ? '5.5' : '6.5'}
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed" />
+                </marker>
+              </defs>
+              {arcs.map((arc) => (
+                <path
+                  key={arc.id}
+                  d={arc.d}
+                  fill="none"
+                  stroke="#7c3aed"
+                  strokeWidth={compact ? '2.4' : '3'}
+                  strokeLinecap="round"
+                  markerEnd={`url(#${markerId})`}
+                  className="arc-animated"
+                />
+              ))}
+              <circle
+                cx={arcs[0].startX}
+                cy={arcs[0].startY}
+                r={compact ? '3.5' : '4.5'}
+                fill="#7c3aed"
+                stroke="#ffffff"
+                strokeWidth="1.5"
+              />
+            </svg>
+          )}
+
+          {/* Crochet ouvrant [ dès que le GN est encadré */}
+          {isGnFramed && (
+            <span
+              className={`gn-bracket select-none ${
+                compact ? 'text-2xl' : 'text-3xl sm:text-4xl'
+              } ${
+                isGnsMatched ? 'text-emerald-600' : isNucleusFound ? 'text-violet-600' : 'text-blue-600'
+              } animate-pop`}
+              aria-hidden="true"
+            >
+              [
+            </span>
+          )}
+
+          {/* Personne écrite au-dessus du GNS (je, tu, il, elle, nous, vous, ils, elles) */}
+          {isGnsMatched && pronounAbove && (
+            <span
+              className={`absolute ${
+                compact
+                  ? '-top-8 px-2.5 py-0.5 text-sm'
+                  : isNucleusFound
+                  ? '-top-11 px-3.5 py-1 text-base sm:text-lg'
+                  : '-top-5 px-3.5 py-1 text-base sm:text-lg'
+              } left-1/2 -translate-x-1/2 z-30 whitespace-nowrap rounded-full bg-emerald-600 text-white border-2 border-white shadow-md font-black leading-none animate-pop`}
+            >
+              {pronounAbove}
+            </span>
+          )}
+
+          {/* Mots composant le GN */}
+          {gn.words.map((word) => {
+            const isWordSelectedStep2 = selectedGnWords.includes(word.id);
+            const isWrong = wrongTokenKey === word.id;
+            const capKey = `cap-${word.id}`;
+            const isCapFound = foundPunctIds.includes(capKey);
+            const firstChar = word.text.charAt(0);
+            const restChars = word.text.slice(1);
+            const doubtInfo = doubtCheckedMap[word.id];
+
+            // Style dynamique de chaque mot selon l'étape
+            let wordBtnClass =
+              `relative inline-flex items-baseline rounded-xl ${compact ? 'px-1.5 py-0.5' : 'px-2 py-1'} transition-all duration-200 cursor-pointer select-none focus:outline-none `;
+
+            if (isWrong) {
+              wordBtnClass += 'animate-shake bg-rose-100 text-rose-800 ring-2 ring-rose-500 ';
+            } else if (doubtInfo && currentStep === 6) {
+              wordBtnClass += doubtInfo.isTarget
+                ? 'bg-indigo-100 text-indigo-950 font-extrabold ring-2 ring-indigo-500 '
+                : 'bg-amber-100 text-amber-950 font-bold ring-2 ring-amber-400 ';
+            } else if (currentStep === 6) {
+              wordBtnClass += word.isNucleus
+                ? 'bg-violet-600 text-white font-extrabold hover:bg-indigo-600 hover:ring-2 hover:ring-indigo-300 '
+                : 'bg-white text-slate-800 font-bold ring-2 ring-slate-200 hover:bg-indigo-50 hover:ring-indigo-400 ';
+            } else if (currentStep === 5 && isGnsMatched && word.isNucleus) {
+              wordBtnClass += 'bg-emerald-600 text-white font-extrabold shadow-md shadow-emerald-200 ring-2 ring-emerald-300 ';
+            } else if (currentStep === 5 && !isGnsMatched) {
+              wordBtnClass += word.isNucleus
+                ? 'bg-violet-600 text-white font-extrabold hover:bg-emerald-600 ring-2 ring-violet-300 hover:ring-emerald-300 active:scale-95 '
+                : 'bg-white text-slate-800 font-bold ring-2 ring-emerald-200 hover:bg-emerald-100 hover:ring-emerald-400 active:scale-95 ';
+            } else if (currentStep >= 3 && isNucleusFound && word.isNucleus) {
+              wordBtnClass += 'bg-violet-600 text-white font-extrabold shadow-md shadow-violet-200 ring-2 ring-violet-300 ';
+            } else if (currentStep >= 3 && isNucleusFound && !word.isNucleus) {
+              wordBtnClass += 'bg-white text-slate-800 font-bold ring-2 ring-fuchsia-200 ';
+            } else if (currentStep === 3 && !isNucleusFound) {
+              wordBtnClass += 'bg-white hover:bg-violet-100 hover:text-violet-900 text-slate-800 font-bold ring-2 ring-blue-200 hover:ring-violet-400 active:scale-95 ';
+            } else if (currentStep === 2 && isGnFramed) {
+              wordBtnClass += 'bg-blue-600 text-white font-bold shadow-sm ';
+            } else if (currentStep === 2 && isWordSelectedStep2) {
+              wordBtnClass += 'bg-sky-500 text-white font-bold shadow-sm ring-2 ring-sky-300 animate-pop ';
+            } else if (currentStep === 2) {
+              wordBtnClass += 'hover:bg-blue-100/80 hover:text-blue-900 text-slate-800 font-bold active:scale-95 ';
+            } else {
+              wordBtnClass += 'text-slate-800 font-bold hover:bg-slate-100 ';
+            }
+
+            // Affichage spécial de la terminaison dès que le noyau est trouvé (étapes 3 à 6)
+            const showEndingSplit = isNucleusFound && word.ending && word.ending.length > 0;
+            const roleText = word.role === 'det' ? 'Dét.' : word.role === 'adj' ? 'Adj.' : 'Nom chef';
+
+            return (
+              <span key={word.id} className="relative inline-flex flex-col items-center">
+                {/* Astérisque * en position absolue pour ne JAMAIS abaisser le mot */}
+                {doubtInfo && (
+                  <span
+                    title={doubtInfo.verified ? 'Vérifié dans Usito' : 'À vérifier dans Usito'}
+                    className={`pointer-events-none absolute -top-7 left-1/2 z-30 inline-flex items-center justify-center rounded-full px-1.5 min-w-[26px] h-6 text-xl font-black leading-none shadow-md border animate-asterisk ${
+                      doubtInfo.verified
+                        ? 'bg-emerald-500 text-white border-emerald-600'
+                        : doubtInfo.isTarget
+                        ? 'bg-indigo-600 text-white border-indigo-700'
+                        : 'bg-amber-400 text-amber-950 border-amber-500'
+                    }`}
+                  >
+                    {doubtInfo.verified ? '*✓' : '*'}
+                  </span>
+                )}
+
+                {/* Contenu du mot — premier enfant pour garder la même ligne de base */}
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onClickWord(word, gn.gnId)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onClickWord(word, gn.gnId);
+                    }
+                  }}
+                  className={wordBtnClass}
+                >
+                  {/* Cas 1 : Premier mot de la phrase — la majuscule est cliquable séparément à l'étape 1 */}
+                  {word.isFirstWord ? (
+                    <span className="inline-flex items-baseline">
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          if (currentStep === 1) {
+                            e.stopPropagation();
+                            onClickCapital(word.id);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (currentStep === 1 && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onClickCapital(word.id);
+                          }
+                        }}
+                        className={`inline-block rounded-lg transition-all duration-200 ${
+                          isCapFound
+                            ? currentStep === 1
+                              ? 'bg-amber-400 text-amber-950 px-2 py-0.5 ring-2 ring-amber-600 font-black shadow-sm animate-pop'
+                              : 'underline decoration-amber-500 decoration-4 underline-offset-4'
+                            : currentStep === 1
+                            ? 'px-1.5 py-0.5 hover:bg-amber-200/80 hover:ring-2 hover:ring-amber-400 cursor-pointer'
+                            : ''
+                        }`}
+                      >
+                        {firstChar}
+                      </span>
+                      {showEndingSplit ? (
+                        <span className="inline-flex items-baseline">
+                          <span>{word.stem.slice(1)}</span>
+                          <span
+                            ref={(el) => {
+                              if (word.isNucleus) anchorEndRef.current = el;
+                              else targetRefs.current[word.id] = el;
+                            }}
+                            className={`ml-0.5 rounded-md px-1 font-black ${
+                              word.isNucleus
+                                ? 'bg-amber-300 text-violet-950'
+                                : 'bg-fuchsia-500 text-white'
+                            }`}
+                          >
+                            {word.ending}
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          ref={(el) => {
+                            if (!word.isNucleus && word.role === 'det') {
+                              targetRefs.current[word.id] = el;
+                            }
+                          }}
+                        >
+                          {restChars}
+                          {word.isNucleus && (
+                            <span ref={anchorEndRef} className="inline-block w-0.5 self-stretch" />
+                          )}
+                          {!word.isNucleus && word.role === 'adj' && (
+                            <span
+                              ref={(el) => {
+                                targetRefs.current[word.id] = el;
+                              }}
+                              className="inline-block w-1 h-4 align-top"
+                            />
+                          )}
+                        </span>
+                      )}
+                    </span>
+                  ) : showEndingSplit ? (
+                    <span className="inline-flex items-baseline">
+                      <span>{word.stem}</span>
+                      <span
+                        ref={(el) => {
+                          if (word.isNucleus) anchorEndRef.current = el;
+                          else targetRefs.current[word.id] = el;
+                        }}
+                        className={`ml-0.5 rounded-md px-1 font-black ${
+                          word.isNucleus
+                            ? 'bg-amber-300 text-violet-950 shadow-sm'
+                            : 'bg-fuchsia-500 text-white shadow-sm'
+                        }`}
+                      >
+                        {word.ending}
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      ref={(el) => {
+                        if (!word.isNucleus && word.role === 'det') {
+                          targetRefs.current[word.id] = el;
+                        }
+                      }}
+                      className="inline-flex items-baseline"
+                    >
+                      <span>{word.text}</span>
+                      {word.isNucleus && (
+                        <span ref={anchorEndRef} className="inline-block w-0.5 self-stretch" />
+                      )}
+                      {!word.isNucleus && word.role === 'adj' && (
+                        <span
+                          ref={(el) => {
+                            targetRefs.current[word.id] = el;
+                          }}
+                          className="inline-block w-1 h-4 align-top"
+                        />
+                      )}
+                    </span>
+                  )}
+                </span>
+
+                {/* Étiquettes grammaticales sous les mots */}
+                {(showRolesBelow || isNucleusFound) && (
+                  <span
+                    className={`rounded-full font-extrabold tracking-wide whitespace-nowrap ${
+                      compact ? 'mt-1 px-1.5 py-0.5 text-[10px]' : 'mt-1.5 px-2.5 py-0.5 text-xs'
+                    } ${
+                      word.role === 'nom' && isNucleusFound
+                        ? 'inline-flex items-center gap-1 bg-amber-400 text-amber-950 uppercase shadow-sm animate-pop'
+                        : word.role === 'nom'
+                        ? 'bg-violet-200 text-violet-900'
+                        : word.role === 'det'
+                        ? 'bg-purple-100 text-purple-800'
+                        : 'bg-pink-100 text-pink-800'
+                    }`}
+                  >
+                    {word.role === 'nom' && isNucleusFound ? (
+                      <>
+                        <IconCrown className={compact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
+                        <span>{compact ? 'Noyau' : 'Noyau • Nom'}</span>
+                      </>
+                    ) : (
+                      roleText
+                    )}
+                  </span>
+                )}
+              </span>
+            );
+          })}
+
+          {/* Crochet fermant ] */}
+          {isGnFramed && (
+            <span
+              className={`gn-bracket select-none ${
+                compact ? 'text-2xl' : 'text-3xl sm:text-4xl'
+              } ${
+                isGnsMatched ? 'text-emerald-600' : isNucleusFound ? 'text-violet-600' : 'text-blue-600'
+              } animate-pop`}
+              aria-hidden="true"
+            >
+              ]
+            </span>
+          )}
+
+          {/* Étiquette d'accord ou de GNS en bas du cadre */}
+          {isGnFramed && (
+            <span
+              className={`absolute -bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-0.5 font-extrabold shadow-sm border ${
+                compact ? 'text-[10px]' : 'text-xs'
+              } ${
+                isGnsMatched
+                  ? 'bg-emerald-600 text-white border-emerald-700'
+                  : isNucleusFound
+                  ? 'bg-violet-600 text-white border-violet-700'
+                  : 'bg-blue-600 text-white border-blue-700'
+              }`}
+            >
+              {isGnsMatched
+                ? 'GNS'
+                : isNucleusFound
+                ? `GN • ${gn.agreementLabel} (${gn.agreementCode})`
+                : 'GN ✓'}
+            </span>
+          )}
+        </span>
+      );
+    };
+
+    /* =========================================================================
+       5. COMPOSANT DÉMO POUR L'ÉTAPE 5 (Personne au-dessus + terminaison)
+       ========================================================================= */
+    const DemoStep5Sentence = ({ linked, onToggle }) => (
+      <div className="relative flex-1 rounded-2xl bg-emerald-50/50 px-2.5 pt-8 pb-3 border border-emerald-200 text-lg xl:text-xl font-bold text-slate-800 flex flex-wrap items-baseline justify-center content-center gap-x-2 gap-y-2">
+        <span className="relative inline-flex items-baseline">
+          {linked && (
+            <span className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-black leading-none text-white shadow animate-pop">
+              il
+            </span>
+          )}
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={onToggle}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }}
+            className={`rounded-lg px-2 py-0.5 transition-all cursor-pointer ${
+              linked
+                ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-300'
+                : 'bg-white text-slate-800 ring-1 ring-emerald-300 hover:bg-emerald-100'
+            }`}
+          >
+            Antoine
+          </span>
+        </span>
+        <span className="verb-underlined-compact text-rose-700 font-extrabold inline-flex items-baseline">
+          <span>fai</span>
+          <span
+            className={linked ? 'rounded px-1 bg-emerald-600 text-white ml-0.5 font-black' : ''}
+          >
+            t
+          </span>
+        </span>
+        <span>ses</span>
+        <span>devoirs.</span>
+      </div>
+    );
+
+    /* =========================================================================
+       6. ONGLET 1 : DÉCOUVERTE — LES 6 ÉTAPES DU CODE DE CORRECTION
+       Affiche de présentation compacte (3 colonnes × 2 lignes sur grand écran)
+       ========================================================================= */
+    const DEMO_2_GN = {
+      gnId: 'demo-gn-2',
+      agreementCode: 'm.s.',
+      agreementLabel: 'Masculin singulier',
+      words: [
+        { id: 'd2-w0', text: 'le', stem: 'le', ending: '', role: 'det' },
+        { id: 'd2-w1', text: 'gros', stem: 'gros', ending: '', role: 'adj' },
+        { id: 'd2-w2', text: 'chat', stem: 'chat', ending: '', role: 'nom', isNucleus: true }
+      ]
+    };
+
+    const DEMO_3_GN = {
+      gnId: 'demo-gn-3',
+      agreementCode: 'm.p.',
+      agreementLabel: 'Masculin pluriel',
+      words: [
+        { id: 'd3-w0', text: 'les', stem: 'les', ending: '', role: 'det' },
+        { id: 'd3-w1', text: 'petits', stem: 'petit', ending: 's', role: 'adj' },
+        { id: 'd3-w2', text: 'chats', stem: 'chat', ending: 's', role: 'nom', isNucleus: true }
+      ]
+    };
+
+    const DiscoveryTab = ({ onStartSimulator, soundEnabled }) => {
+      // États interactifs des 6 mini-démonstrations
+      const [demo1Found, setDemo1Found] = useState([]);
+      const [demo2Framed, setDemo2Framed] = useState(false);
+      const [demo3Linked, setDemo3Linked] = useState(false);
+      const [demo4Underlined, setDemo4Underlined] = useState(false);
+      const [demo5Linked, setDemo5Linked] = useState(false);
+      const [demo6Starred, setDemo6Starred] = useState(false);
+
+      const toggleDemo1Item = (key) => {
+        if (!demo1Found.includes(key)) {
+          setDemo1Found((prev) => [...prev, key]);
+          playTone('success', soundEnabled);
+        }
+      };
+
+      const toggleDemo2 = () => {
+        const next = !demo2Framed;
+        setDemo2Framed(next);
+        if (next) playTone('success', soundEnabled);
+      };
+
+      const handleDemo3Click = (word) => {
+        if (word.isNucleus) {
+          setDemo3Linked(true);
+          playTone('stepComplete', soundEnabled);
+        } else {
+          playTone('error', soundEnabled);
+        }
+      };
+
+      const toggleDemo4 = () => {
+        const next = !demo4Underlined;
+        setDemo4Underlined(next);
+        if (next) playTone('success', soundEnabled);
+      };
+
+      const toggleDemo5 = () => {
+        const next = !demo5Linked;
+        setDemo5Linked(next);
+        if (next) playTone('stepComplete', soundEnabled);
+      };
+
+      const toggleDemo6 = () => {
+        const next = !demo6Starred;
+        setDemo6Starred(next);
+        if (next) playTone('success', soundEnabled);
+      };
+
+      const allDemoRevealed =
+        demo1Found.length === 3 &&
+        demo2Framed &&
+        demo3Linked &&
+        demo4Underlined &&
+        demo5Linked &&
+        demo6Starred;
+
+      const toggleAllDemos = () => {
+        if (allDemoRevealed) {
+          setDemo1Found([]);
+          setDemo2Framed(false);
+          setDemo3Linked(false);
+          setDemo4Underlined(false);
+          setDemo5Linked(false);
+          setDemo6Starred(false);
+        } else {
+          setDemo1Found(['cap', 'comma', 'dot']);
+          setDemo2Framed(true);
+          setDemo3Linked(true);
+          setDemo4Underlined(true);
+          setDemo5Linked(true);
+          setDemo6Starred(true);
+          playTone('stepComplete', soundEnabled);
+        }
+      };
+
+      return (
+        <div className="space-y-3 pb-3">
+          {/* Bannière compacte — Tout tient sur un seul écran pour présentation */}
+          <div className="rounded-3xl bg-white px-4 py-2.5 sm:px-5 sm:py-3 shadow-sm border-2 border-sky-100">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-extrabold text-sky-800">
+                    4e année • Affiche complète
+                  </span>
+                  <h2 className="text-lg sm:text-2xl font-bold text-slate-900 break-words">
+                    Code de Correction : Les 6 Étapes
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-600 leading-snug break-words">
+                  Clique sur chaque exemple pour tester en direct, puis entraîne-toi avec le simulateur en 6 étapes !
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleAllDemos}
+                  className="inline-flex items-center justify-center rounded-xl bg-slate-100 px-3.5 py-2 text-xs sm:text-sm font-extrabold text-slate-700 border border-slate-200 hover:bg-slate-200 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  {allDemoRevealed ? 'Réinitialiser tout' : 'Tout montrer'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onStartSimulator}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-2 text-xs sm:text-sm font-extrabold text-white shadow-md shadow-emerald-200 hover:from-emerald-600 hover:to-teal-700 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <span>Simulateur (15 phrases)</span>
+                  <IconArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Grille 3 colonnes × 2 lignes — Les 6 encadrés de couleur en entier à l'écran */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 xl:gap-4 items-stretch">
+            {/* ==================== ÉTAPE 1 : PONCTUATION ==================== */}
+            <section className="flex flex-col justify-between rounded-3xl bg-gradient-to-b from-amber-50 to-amber-100/80 p-3.5 xl:p-4 shadow-md border-2 border-amber-400 gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-xl font-black text-white shadow-sm">
+                  1
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-lg xl:text-xl font-bold text-amber-950 leading-tight break-words">La Ponctuation</h3>
+                  <p className="text-xs xl:text-sm text-amber-950/85 leading-snug break-words">
+                    Je touche la <strong className="text-amber-800">Majuscule</strong> au début, et le <strong className="text-amber-800">point</strong> (ou la <strong className="text-amber-800">virgule</strong>).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white/95 p-2.5 xl:p-3 border-2 border-amber-200 gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">Exemple :</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (demo1Found.length === 3) setDemo1Found([]);
+                      else { setDemo1Found(['cap', 'comma', 'dot']); playTone('success', soundEnabled); }
+                    }}
+                    className="rounded-lg bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-300 hover:bg-amber-200 cursor-pointer"
+                  >
+                    {demo1Found.length === 3 ? 'Réinitialiser' : 'Voir'}
+                  </button>
+                </div>
+
+                <div className="flex-1 rounded-xl bg-amber-50/50 px-2.5 py-2.5 border border-amber-200 text-base xl:text-lg font-bold text-slate-800 flex flex-wrap items-center justify-center content-center gap-x-1 gap-y-1">
+                  <span className="inline-flex items-baseline">
+                    <button
+                      type="button"
+                      onClick={() => toggleDemo1Item('cap')}
+                      className={`rounded-md px-1.5 py-0.5 cursor-pointer transition-all ${
+                        demo1Found.includes('cap')
+                          ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-600 font-black animate-pop'
+                          : 'bg-white hover:bg-amber-200 ring-1 ring-amber-300'
+                      }`}
+                    >
+                      L
+                    </button>
+                    <span>e</span>
+                  </span>
+                  <span>matin</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleDemo1Item('comma')}
+                    className={`rounded-md px-1.5 py-0.5 cursor-pointer transition-all ${
+                      demo1Found.includes('comma')
+                        ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-600 font-black animate-pop'
+                        : 'bg-white hover:bg-amber-200 ring-1 ring-amber-300'
+                    }`}
+                  >
+                    ,
+                  </button>
+                  <span>Léo</span>
+                  <span>va</span>
+                  <span>à</span>
+                  <span>l’école</span>
+                  <span>pour</span>
+                  <span>apprendre</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleDemo1Item('dot')}
+                    className={`rounded-md px-1.5 py-0.5 cursor-pointer transition-all ${
+                      demo1Found.includes('dot')
+                        ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-600 font-black animate-pop'
+                        : 'bg-white hover:bg-amber-200 ring-1 ring-amber-300'
+                    }`}
+                  >
+                    .
+                  </button>
+                </div>
+
+                <div className="min-h-[26px] flex items-center">
+                  {demo1Found.length === 3 ? (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] xl:text-xs font-extrabold text-emerald-800 animate-pop">
+                      <IconCheck className="w-3.5 h-3.5 shrink-0" />
+                      Majuscule, virgule et point vérifiés !
+                    </span>
+                  ) : (
+                    <span className="text-[11px] xl:text-xs font-semibold text-amber-900/80">
+                      👆 Touche <strong>L</strong>, <strong>,</strong> et <strong>.</strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* ==================== ÉTAPE 2 : GN ==================== */}
+            <section className="flex flex-col justify-between rounded-3xl bg-gradient-to-b from-blue-50 to-blue-100/80 p-3.5 xl:p-4 shadow-md border-2 border-blue-400 gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-xl font-black text-white shadow-sm">
+                  2
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-lg xl:text-xl font-bold text-blue-950 leading-tight break-words">Groupes du Nom (GN)</h3>
+                  <p className="text-xs xl:text-sm text-blue-950/85 leading-snug break-words">
+                    J’encadre tous les mots qui forment le <strong className="text-blue-800">GN</strong> (déterminant, adjectifs, nom).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white/95 p-2.5 xl:p-3 border-2 border-blue-200 gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-blue-800">Exemple :</span>
+                  <button
+                    type="button"
+                    onClick={toggleDemo2}
+                    className="rounded-lg bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-900 border border-blue-300 hover:bg-blue-200 cursor-pointer"
+                  >
+                    {demo2Framed ? 'Retirer [ ]' : 'Encadrer'}
+                  </button>
+                </div>
+
+                <div className="flex-1 rounded-xl bg-blue-50/50 px-2 pt-3 pb-5 border border-blue-200 flex items-center justify-center text-base xl:text-lg">
+                  <GnBlock
+                    gn={DEMO_2_GN}
+                    currentStep={2}
+                    foundPunctIds={[]}
+                    selectedGnWords={demo2Framed ? ['d2-w0', 'd2-w1', 'd2-w2'] : []}
+                    isGnFramed={demo2Framed}
+                    isNucleusFound={false}
+                    wrongTokenKey={null}
+                    onClickCapital={() => {}}
+                    onClickWord={toggleDemo2}
+                    showRolesBelow={demo2Framed}
+                    compact={true}
+                  />
+                </div>
+
+                <div className="min-h-[26px] flex items-center">
+                  <span className="text-[11px] xl:text-xs font-semibold text-blue-900/80">
+                    💡 Dét. + Adjectif(s) + Nom réunis entre <strong>[ ]</strong>.
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* ==================== ÉTAPE 3 : ACCORDS (LUNETTES) ==================== */}
+            <section className="flex flex-col justify-between rounded-3xl bg-gradient-to-b from-violet-50 to-violet-100/80 p-3.5 xl:p-4 shadow-md border-2 border-violet-400 gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-xl font-black text-white shadow-sm">
+                  3
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-lg xl:text-xl font-bold text-violet-950 leading-tight break-words">Accords (Lunettes)</h3>
+                  <p className="text-xs xl:text-sm text-violet-950/85 leading-snug break-words">
+                    Je touche le <strong className="text-violet-800">Noyau (chef)</strong> pour lier le déterminant et les terminaisons.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white/95 p-2.5 xl:p-3 border-2 border-violet-200 gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-violet-800">Exemple :</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !demo3Linked;
+                      setDemo3Linked(next);
+                      if (next) playTone('stepComplete', soundEnabled);
+                    }}
+                    className="rounded-lg bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-900 border border-violet-300 hover:bg-violet-200 cursor-pointer"
+                  >
+                    {demo3Linked ? 'Réinitialiser' : 'Voir'}
+                  </button>
+                </div>
+
+                <div className="flex-1 rounded-xl bg-violet-50/50 px-2 pt-2 pb-5 border border-violet-200 flex items-center justify-center text-base xl:text-lg">
+                  <GnBlock
+                    gn={DEMO_3_GN}
+                    currentStep={3}
+                    foundPunctIds={[]}
+                    selectedGnWords={['d3-w0', 'd3-w1', 'd3-w2']}
+                    isGnFramed={true}
+                    isNucleusFound={demo3Linked}
+                    wrongTokenKey={null}
+                    onClickCapital={() => {}}
+                    onClickWord={handleDemo3Click}
+                    showRolesBelow={demo3Linked}
+                    compact={true}
+                  />
+                </div>
+
+                <div className="min-h-[26px] flex items-center">
+                  {demo3Linked ? (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] xl:text-xs font-extrabold text-emerald-800 animate-pop">
+                      <IconCheck className="w-3.5 h-3.5 shrink-0" />
+                      « chats » accorde « les » et « petits ».
+                    </span>
+                  ) : (
+                    <span className="text-[11px] xl:text-xs font-semibold text-violet-900/80">
+                      👆 Clique sur <strong>chats</strong> pour tracer les arcs !
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* ==================== ÉTAPE 4 : SOULIGNER LES VERBES ==================== */}
+            <section className="flex flex-col justify-between rounded-3xl bg-gradient-to-b from-rose-50 to-rose-100/80 p-3.5 xl:p-4 shadow-md border-2 border-rose-400 gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-xl font-black text-white shadow-sm">
+                  4
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-lg xl:text-xl font-bold text-rose-950 leading-tight break-words">Souligner les verbes</h3>
+                  <p className="text-xs xl:text-sm text-rose-950/85 leading-snug break-words">
+                    Je repère et je <strong className="text-rose-800">souligne les verbes</strong> (astuce : encadrer par <em>ne… pas</em>).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white/95 p-2.5 xl:p-3 border-2 border-rose-200 gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-rose-800">Exemple :</span>
+                  <button
+                    type="button"
+                    onClick={toggleDemo4}
+                    className="rounded-lg bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-900 border border-rose-300 hover:bg-rose-200 cursor-pointer"
+                  >
+                    {demo4Underlined ? 'Réinitialiser' : 'Souligner'}
+                  </button>
+                </div>
+
+                <div className="flex-1 rounded-xl bg-rose-50/50 px-3 py-4 border border-rose-200 text-lg xl:text-xl font-bold text-slate-800 flex flex-wrap items-baseline justify-center content-center gap-x-2 gap-y-1">
+                  <span>Antoine</span>
+                  <button
+                    type="button"
+                    onClick={toggleDemo4}
+                    className={`rounded-md px-1.5 py-0.5 transition-all cursor-pointer ${
+                      demo4Underlined
+                        ? 'verb-underlined-compact text-rose-700 font-black bg-rose-50'
+                        : 'bg-white ring-1 ring-rose-300 hover:bg-rose-100'
+                    }`}
+                  >
+                    fait
+                  </button>
+                  <span>ses</span>
+                  <span>devoirs.</span>
+                </div>
+
+                <div className="min-h-[26px] flex items-center">
+                  {demo4Underlined ? (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] xl:text-xs font-extrabold text-emerald-800 animate-pop">
+                      <IconCheck className="w-3.5 h-3.5 shrink-0" />
+                      Antoine <u>ne fait pas</u> ses devoirs ✓
+                    </span>
+                  ) : (
+                    <span className="text-[11px] xl:text-xs font-semibold text-rose-900/80">
+                      👆 Touche le verbe <strong>fait</strong> pour le souligner !
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* ==================== ÉTAPE 5 : ACCORDER LE VERBE AVEC LE GNS ==================== */}
+            <section className="flex flex-col justify-between rounded-3xl bg-gradient-to-b from-emerald-50 to-emerald-100/80 p-3.5 xl:p-4 shadow-md border-2 border-emerald-400 gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-xl font-black text-white shadow-sm">
+                  5
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-lg xl:text-xl font-bold text-emerald-950 leading-tight break-words">Accord du verbe (GNS)</h3>
+                  <p className="text-xs xl:text-sm text-emerald-950/85 leading-snug break-words">
+                    J’écris la <strong className="text-emerald-800">personne</strong> au-dessus (<em>je, tu, il, elle, nous, vous, ils, elles</em>) et je mets la <strong className="text-emerald-800">bonne terminaison</strong>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white/95 p-2.5 xl:p-3 border-2 border-emerald-200 gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
+                    Qui est-ce qui fait ses devoirs ?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleDemo5}
+                    className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-900 border border-emerald-300 hover:bg-emerald-200 cursor-pointer shrink-0"
+                  >
+                    {demo5Linked ? 'Réinitialiser' : 'Accorder'}
+                  </button>
+                </div>
+
+                <DemoStep5Sentence linked={demo5Linked} onToggle={toggleDemo5} />
+
+                <div className="min-h-[26px] flex items-center">
+                  {demo5Linked ? (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] xl:text-xs font-extrabold text-emerald-800 animate-pop">
+                      <IconCheck className="w-3.5 h-3.5 shrink-0" />
+                      <strong>il</strong> au-dessus + bonne terminaison fai<strong>t</strong>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] xl:text-xs font-semibold text-emerald-900/80">
+                      👆 Touche <strong>Antoine</strong> pour écrire <strong>il</strong> et accorder !
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* ==================== ÉTAPE 6 : DOUTE ORTHOGRAPHIQUE & USITO ==================== */}
+            <section className="flex flex-col justify-between rounded-3xl bg-gradient-to-b from-indigo-50 to-indigo-100/80 p-3.5 xl:p-4 shadow-md border-2 border-indigo-400 gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-xl font-black text-white shadow-sm">
+                  6
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-lg xl:text-xl font-bold text-indigo-950 leading-tight break-words">Orthographe &amp; Usito</h3>
+                  <p className="text-xs xl:text-sm text-indigo-950/85 leading-snug break-words">
+                    Je mets un <strong className="text-indigo-800">astérisque (*)</strong> au-dessus du mot inconnu et je vérifie dans <strong className="text-indigo-800">Usito</strong>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white/95 p-2.5 xl:p-3 border-2 border-indigo-200 gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-800">Exemple :</span>
+                  <button
+                    type="button"
+                    onClick={toggleDemo6}
+                    className="rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-900 border border-indigo-300 hover:bg-indigo-200 cursor-pointer"
+                  >
+                    {demo6Starred ? 'Retirer *' : 'Mettre *'}
+                  </button>
+                </div>
+
+                <div className="flex-1 rounded-xl bg-indigo-50/50 px-2.5 pt-7 pb-3 border border-indigo-200 text-lg xl:text-xl font-bold text-slate-800 flex flex-wrap items-baseline justify-center content-center gap-x-2 gap-y-1">
+                  <span>La</span>
+                  <span className="relative inline-flex items-baseline">
+                    {demo6Starred && (
+                      <span className="pointer-events-none absolute -top-6 left-1/2 z-20 inline-flex items-center justify-center rounded-full bg-indigo-600 px-1.5 min-w-[24px] h-5 text-lg font-black leading-none text-white shadow animate-asterisk">
+                        *
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={toggleDemo6}
+                      className={`rounded-md px-1.5 py-0.5 transition-all cursor-pointer ${
+                        demo6Starred
+                          ? 'bg-indigo-100 text-indigo-950 ring-2 ring-indigo-500 font-extrabold'
+                          : 'bg-white ring-1 ring-indigo-300 hover:bg-indigo-100'
+                      }`}
+                    >
+                      bibliothèque
+                    </button>
+                  </span>
+                  <span>est</span>
+                  <span>calme.</span>
+                </div>
+
+                <div className="min-h-[26px] flex items-center justify-between gap-2 flex-wrap">
+                  {demo6Starred ? (
+                    <a
+                      href={getUsitoUrl('bibliothèque')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] xl:text-xs font-extrabold text-white hover:bg-indigo-700 transition-colors"
+                    >
+                      <IconBook className="w-3.5 h-3.5 shrink-0" />
+                      <span>Valider dans Usito</span>
+                      <IconExternalLink className="w-3 h-3 shrink-0" />
+                    </a>
+                  ) : (
+                    <span className="text-[11px] xl:text-xs font-semibold text-indigo-900/80">
+                      👆 Touche <strong>bibliothèque</strong> pour placer un <strong>*</strong> !
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      );
+    };
+
+    /* =========================================================================
+       7. ONGLET 2 : SIMULATEUR D'ENTRAÎNEMENT PAS À PAS (15 PHRASES × 6 ÉTAPES)
+       ========================================================================= */
+    const SimulatorTab = ({ soundEnabled, onBackToDiscovery }) => {
+      const [currentIndex, setCurrentIndex] = useState(0);
+      const [currentStep, setCurrentStep] = useState(1);
+      const [foundPunctIds, setFoundPunctIds] = useState([]);
+      const [selectedGnWords, setSelectedGnWords] = useState([]);
+      const [foundNucleusGnIds, setFoundNucleusGnIds] = useState([]);
+      const [foundVerbIds, setFoundVerbIds] = useState([]);
+      const [isGnsFound, setIsGnsFound] = useState(false);
+      const [isPronounFound, setIsPronounFound] = useState(false);
+      const [agreedVerbIds, setAgreedVerbIds] = useState([]);
+      const [wrongChoiceKey, setWrongChoiceKey] = useState(null);
+      // { [wordId]: { verified: boolean, isTarget: boolean, wordText: string, lemma: string, reason?: string } }
+      const [doubtCheckedMap, setDoubtCheckedMap] = useState({});
+      const [wrongTokenKey, setWrongTokenKey] = useState(null);
+      const [showHint, setShowHint] = useState(false);
+      const [errorsInSentence, setErrorsInSentence] = useState(0);
+      const [completedSentences, setCompletedSentences] = useState({});
+      const [isFinished, setIsFinished] = useState(false);
+      const [showSentencePicker, setShowSentencePicker] = useState(false);
+      const [feedback, setFeedback] = useState({
+        type: 'info',
+        message: 'Étape 1 : Touche la majuscule tout au début de la phrase et la ponctuation (, . !).'
+      });
+
+      const sentence = SENTENCES[currentIndex];
+
+      // --- Extraction mémoïsée des cibles exactes de la phrase courante ---
+      const gnList = useMemo(
+        () => sentence.segments.filter((seg) => seg.type === 'gn'),
+        [sentence]
+      );
+      const verbSegments = useMemo(
+        () => sentence.segments.filter((seg) => seg.type === 'word' && seg.isVerb),
+        [sentence]
+      );
+
+      // Tous les mots cibles de doute orthographique (GN + mots hors GN)
+      const allWordsInSentence = sentence.segments.flatMap((seg) => {
+        if (seg.type === 'gn') return seg.words;
+        if (seg.type === 'word') return [seg];
+        return [];
+      });
+      const doubtTargetWords = allWordsInSentence.filter((w) => w.isDoubtTarget);
+
+      // Cibles de l'étape 1 : majuscule du 1er mot + tous les signes de ponctuation
+      const firstWordSegment = sentence.segments[0];
+      const firstWordId =
+        firstWordSegment.type === 'gn'
+          ? firstWordSegment.words[0].id
+          : firstWordSegment.id;
+      const expectedCapKey = `cap-${firstWordId}`;
+      const punctSegments = sentence.segments.filter((seg) => seg.type === 'punct');
+      const expectedStep1Ids = [expectedCapKey, ...punctSegments.map((p) => p.id)];
+
+      // Vérifications de complétion de chaque étape
+      const isStep1Complete = expectedStep1Ids.every((id) => foundPunctIds.includes(id));
+
+      const framedGnIds = gnList
+        .filter((gn) => gn.words.every((w) => selectedGnWords.includes(w.id)))
+        .map((gn) => gn.gnId);
+
+      const isStep2Complete = gnList.length > 0 && framedGnIds.length === gnList.length;
+      const isStep3Complete = gnList.length > 0 && foundNucleusGnIds.length === gnList.length;
+      const isStep4Complete = verbSegments.length > 0 && verbSegments.every((v) => foundVerbIds.includes(v.id));
+      const isStep5Complete =
+        isGnsFound &&
+        isPronounFound &&
+        verbSegments.length > 0 &&
+        verbSegments.every((v) => agreedVerbIds.includes(v.id));
+      const verifiedTargetsCount = doubtTargetWords.filter(
+        (w) => doubtCheckedMap[w.id] && doubtCheckedMap[w.id].verified
+      ).length;
+      const starredTargetsCount = doubtTargetWords.filter(
+        (w) => Boolean(doubtCheckedMap[w.id])
+      ).length;
+      const isStep6Complete =
+        doubtTargetWords.length > 0 && verifiedTargetsCount === doubtTargetWords.length;
+
+      // Déclencheur de secousse d'erreur temporaire
+      const triggerWrong = (key, message) => {
+        setWrongTokenKey(key);
+        setErrorsInSentence((prev) => prev + 1);
+        setFeedback({ type: 'error', message });
+        playTone('error', soundEnabled);
+        setTimeout(() => {
+          setWrongTokenKey((current) => (current === key ? null : current));
+        }, 550);
+      };
+
+      const triggerChoiceWrong = (key, message) => {
+        setWrongChoiceKey(key);
+        setErrorsInSentence((prev) => prev + 1);
+        setFeedback({ type: 'error', message });
+        playTone('error', soundEnabled);
+        setTimeout(() => {
+          setWrongChoiceKey((current) => (current === key ? null : current));
+        }, 550);
+      };
+
+      // Réinitialisation complète et béton lors d'un changement de phrase
+      const resetQuestionState = useCallback(() => {
+        setCurrentStep(1);
+        setFoundPunctIds([]);
+        setSelectedGnWords([]);
+        setFoundNucleusGnIds([]);
+        setFoundVerbIds([]);
+        setIsGnsFound(false);
+        setIsPronounFound(false);
+        setAgreedVerbIds([]);
+        setWrongChoiceKey(null);
+        setDoubtCheckedMap({});
+        setWrongTokenKey(null);
+        setShowHint(false);
+        setErrorsInSentence(0);
+        setFeedback({
+          type: 'info',
+          message: 'Étape 1 : Touche la majuscule tout au début de la phrase et la ponctuation (, . !).'
+        });
+      }, []);
+
+      const goToSentence = (index) => {
+        if (index >= 0 && index < SENTENCES.length) {
+          setCurrentIndex(index);
+          setIsFinished(false);
+          setShowSentencePicker(false);
+          resetQuestionState();
+        }
+      };
+
+      const handleNextSentence = () => {
+        if (currentIndex < SENTENCES.length - 1) {
+          setCurrentIndex((prev) => prev + 1);
+          resetQuestionState();
+        } else {
+          playTone('celebrate', soundEnabled);
+          setIsFinished(true);
+        }
+      };
+
+      const handlePrevSentence = () => {
+        if (currentIndex > 0) {
+          setCurrentIndex((prev) => prev - 1);
+          resetQuestionState();
+        }
+      };
+
+      const handleRestartAll = () => {
+        setCompletedSentences({});
+        setCurrentIndex(0);
+        setIsFinished(false);
+        resetQuestionState();
+      };
+
+      // Passage fluide vers l'étape suivante
+      const advanceToStep = (nextStep) => {
+        setCurrentStep(nextStep);
+        setShowHint(false);
+        setWrongTokenKey(null);
+        if (nextStep === 2) {
+          setFeedback({
+            type: 'info',
+            message:
+              gnList.length === 1
+                ? 'Étape 2 : Touche tous les mots qui forment le groupe du nom (GN) pour l’encadrer.'
+                : `Étape 2 : Touche tous les mots des ${gnList.length} groupes du nom (GN) pour les encadrer.`
+          });
+        } else if (nextStep === 3) {
+          setFeedback({
+            type: 'info',
+            message:
+              gnList.length === 1
+                ? 'Étape 3 : Touche le NOM (noyau chef) dans le GN encadré pour tracer les lunettes d’accord !'
+                : `Étape 3 : Touche le NOM (noyau chef) dans chacun des ${gnList.length} GN encadrés !`
+          });
+        } else if (nextStep === 4) {
+          setFeedback({
+            type: 'info',
+            message:
+              verbSegments.length === 1
+                ? 'Étape 4 : Touche le verbe conjugué dans la phrase pour le souligner (astuce : ne … pas) !'
+                : `Étape 4 : Défi ! Touche les ${verbSegments.length} verbes conjugués dans la phrase pour les souligner !`
+          });
+        } else if (nextStep === 5) {
+          setFeedback({
+            type: 'info',
+            message: `Étape 5 : ${sentence.gnsQuestion} Touche le groupe du nom sujet (GNS) pour accorder le verbe !`
+          });
+        } else if (nextStep === 6) {
+          setFeedback({
+            type: 'info',
+            message:
+              doubtTargetWords.length === 1
+                ? 'Étape 6 : Touche le mot qui crée un doute orthographique pour placer un * au-dessus, puis vérifie-le dans Usito !'
+                : `Étape 6 : Touche les ${doubtTargetWords.length} mots difficiles pour placer un * au-dessus, puis vérifie-les dans Usito !`
+          });
+        }
+      };
+
+      // Marque la phrase comme réussie dès que tous les mots cibles sont vérifiés dans Usito
+      const checkCompleteStep6 = useCallback(
+        (nextMap) => {
+          const allVerified =
+            doubtTargetWords.length > 0 &&
+            doubtTargetWords.every((w) => nextMap[w.id] && nextMap[w.id].verified);
+          if (allVerified) {
+            playTone('celebrate', soundEnabled);
+            const stars = errorsInSentence === 0 ? 3 : errorsInSentence <= 2 ? 2 : 1;
+            setCompletedSentences((prev) => ({
+              ...prev,
+              [currentIndex]: {
+                stars: Math.max(stars, prev[currentIndex]?.stars || 0)
+              }
+            }));
+            setFeedback({
+              type: 'success',
+              message: 'Félicitations ! Les 6 étapes du code de correction sont terminées et validées dans Usito !'
+            });
+          }
+        },
+        [doubtTargetWords, errorsInSentence, currentIndex, soundEnabled]
+      );
+
+      // Gère le clic sur un mot en étape 6 (placement de l'astérisque * + ajout au carnet Usito)
+      const handleDoubtWordClick = (word) => {
+        const existing = doubtCheckedMap[word.id];
+        if (existing) {
+          // Permettre de retirer un astérisque personnel non cible si l'élève change d'avis
+          if (!existing.isTarget) {
+            setDoubtCheckedMap((prev) => {
+              const copy = { ...prev };
+              delete copy[word.id];
+              return copy;
+            });
+            setFeedback({
+              type: 'info',
+              message: `Astérisque retiré de « ${word.text} ». Continue à repérer le mot difficile pour Usito !`
+            });
+          } else if (!existing.verified) {
+            setFeedback({
+              type: 'info',
+              message: `« ${word.text} » a déjà son * ! Clique sur « Ouvrir dans Usito » ci-dessous pour valider son orthographe.`
+            });
+          }
+          return;
+        }
+
+        const isTarget = Boolean(word.isDoubtTarget);
+        const lemma = word.dictLemma || word.text.toLowerCase();
+        const nextMap = {
+          ...doubtCheckedMap,
+          [word.id]: {
+            verified: false,
+            isTarget,
+            wordText: word.text,
+            lemma,
+            reason: word.doubtReason || ''
+          }
+        };
+        setDoubtCheckedMap(nextMap);
+
+        if (isTarget) {
+          playTone('success', soundEnabled);
+          const countTargetsStarred = doubtTargetWords.filter((w) => Boolean(nextMap[w.id])).length;
+          if (countTargetsStarred === doubtTargetWords.length) {
+            setFeedback({
+              type: 'success',
+              message: 'Super doute orthographique ! Ouvre maintenant le lien Usito ci-dessous pour valider chaque mot avec un *.'
+            });
+          } else {
+            const rem = doubtTargetWords.length - countTargetsStarred;
+            setFeedback({
+              type: 'success',
+              message: `Bien vu pour « ${word.text} » ! Il reste encore ${rem} mot piège à repérer dans cette phrase.`
+            });
+          }
+        } else {
+          playTone('success', soundEnabled);
+          setFeedback({
+            type: 'info',
+            message: `Bon réflexe de douter de « ${word.text} » ! Tu peux le vérifier dans Usito. Cherche aussi le mot le plus difficile de la phrase.`
+          });
+        }
+      };
+
+      // Marque un mot du carnet Usito comme vérifié
+      const markWordVerified = (wordId) => {
+        const entry = doubtCheckedMap[wordId];
+        if (!entry || entry.verified) return;
+        const nextMap = {
+          ...doubtCheckedMap,
+          [wordId]: { ...entry, verified: true }
+        };
+        setDoubtCheckedMap(nextMap);
+        const allVerifiedNow =
+          doubtTargetWords.length > 0 &&
+          doubtTargetWords.every((w) => nextMap[w.id] && nextMap[w.id].verified);
+        if (allVerifiedNow) {
+          checkCompleteStep6(nextMap);
+        } else {
+          playTone('success', soundEnabled);
+          setFeedback({
+            type: 'success',
+            message: `« ${entry.wordText} » est vérifié dans Usito ! Poursuis avec les autres mots marqués d’un *.`
+          });
+        }
+      };
+
+      /* --- GESTIONNAIRES D'INTERACTION (ÉTAPES 1 À 6) --- */
+
+      const handleClickCapital = (wordId) => {
+        if (currentStep !== 1) return;
+        const capKey = `cap-${wordId}`;
+        if (foundPunctIds.includes(capKey)) return;
+
+        const nextFound = [...foundPunctIds, capKey];
+        setFoundPunctIds(nextFound);
+
+        const allDone = expectedStep1Ids.every((id) => nextFound.includes(id));
+        if (allDone) {
+          playTone('stepComplete', soundEnabled);
+          setFeedback({
+            type: 'success',
+            message: 'Bravo ! Toute la ponctuation est trouvée. Clique sur « Passer à l’étape 2 » !'
+          });
+        } else {
+          playTone('success', soundEnabled);
+          const remaining = expectedStep1Ids.length - nextFound.length;
+          setFeedback({
+            type: 'success',
+            message: `Super ! La majuscule est validée. Encore ${remaining} signe${remaining > 1 ? 's' : ''} de ponctuation à toucher.`
+          });
+        }
+      };
+
+      const handleClickPunct = (punctSeg) => {
+        if (currentStep !== 1) {
+          triggerWrong(punctSeg.id, 'La ponctuation est déjà réglée à l’étape 1 !');
+          return;
+        }
+        if (foundPunctIds.includes(punctSeg.id)) return;
+
+        const nextFound = [...foundPunctIds, punctSeg.id];
+        setFoundPunctIds(nextFound);
+
+        const allDone = expectedStep1Ids.every((id) => nextFound.includes(id));
+        if (allDone) {
+          playTone('stepComplete', soundEnabled);
+          setFeedback({
+            type: 'success',
+            message: 'Excellent ! La majuscule et la ponctuation sont vérifiées. Passe à l’étape 2 !'
+          });
+        } else {
+          playTone('success', soundEnabled);
+          const label = punctSeg.punctKind === 'virgule' ? 'la virgule' : 'le point final';
+          const remaining = expectedStep1Ids.length - nextFound.length;
+          setFeedback({
+            type: 'success',
+            message: `Bien vu pour ${label} ! Il reste encore ${remaining} élément${remaining > 1 ? 's' : ''} à toucher.`
+          });
+        }
+      };
+
+      const handleClickGnWord = (word, gnId) => {
+        if (currentStep === 1) {
+          if (word.isFirstWord && !foundPunctIds.includes(`cap-${word.id}`)) {
+            triggerWrong(word.id, `Presque ! Touche précisément la lettre majuscule « ${word.text.charAt(0)} ».`);
+          } else {
+            triggerWrong(word.id, 'À l’étape 1, on cherche seulement la majuscule au début et la ponctuation (, . !).');
+          }
+          return;
+        }
+
+        if (currentStep === 2) {
+          if (selectedGnWords.includes(word.id)) return;
+          const nextSelected = [...selectedGnWords, word.id];
+          setSelectedGnWords(nextSelected);
+
+          const targetGn = gnList.find((g) => g.gnId === gnId);
+          const justCompletedThisGn =
+            targetGn && targetGn.words.every((w) => nextSelected.includes(w.id));
+          const allGnsCompleted = gnList.every((g) =>
+            g.words.every((w) => nextSelected.includes(w.id))
+          );
+
+          if (allGnsCompleted) {
+            playTone('stepComplete', soundEnabled);
+            setFeedback({
+              type: 'success',
+              message:
+                gnList.length === 1
+                  ? 'Bravo ! Le groupe du nom est bien encadré [ ]. Passe à l’étape 3 !'
+                  : `Bravo ! Les ${gnList.length} groupes du nom sont bien encadrés [ ]. Passe à l’étape 3 !`
+            });
+          } else if (justCompletedThisGn) {
+            playTone('success', soundEnabled);
+            setFeedback({
+              type: 'success',
+              message: 'Super ! Un premier GN est encadré. Trouve maintenant l’autre groupe du nom !'
+            });
+          } else {
+            playTone('success', soundEnabled);
+            setFeedback({
+              type: 'success',
+              message: `Oui ! « ${word.text} » fait partie du GN. Continue de toucher les autres mots de ce groupe.`
+            });
+          }
+          return;
+        }
+
+        if (currentStep === 3) {
+          if (foundNucleusGnIds.includes(gnId)) return;
+          if (word.isNucleus) {
+            const nextNuclei = [...foundNucleusGnIds, gnId];
+            setFoundNucleusGnIds(nextNuclei);
+            const targetGn = gnList.find((g) => g.gnId === gnId);
+            if (nextNuclei.length === gnList.length) {
+              playTone('stepComplete', soundEnabled);
+              setFeedback({
+                type: 'success',
+                message: `Magnifique ! Le nom chef « ${word.text} » (${targetGn.agreementLabel}) accorde tout le GN. Passe à l’étape 4 !`
+              });
+            } else {
+              playTone('success', soundEnabled);
+              setFeedback({
+                type: 'success',
+                message: `Bravo ! « ${word.text} » est le noyau (${targetGn.agreementLabel}). Trouve le noyau de l’autre GN !`
+              });
+            }
+          } else {
+            const roleHint =
+              word.role === 'det'
+                ? `« ${word.text} » est un déterminant (receveur). Touche le NOM noyau !`
+                : `« ${word.text} » est un adjectif (receveur). Touche le NOM noyau !`;
+            triggerWrong(word.id, roleHint);
+          }
+          return;
+        }
+
+        if (currentStep === 4) {
+          triggerWrong(
+            word.id,
+            `Non, « ${word.text} » fait partie d’un groupe du nom. Cherche le verbe qu’on peut encadrer par « ne … pas » !`
+          );
+          return;
+        }
+
+        if (currentStep === 5) {
+          if (isGnsFound) return;
+          if (gnId === sentence.gnsId) {
+            setIsGnsFound(true);
+            setShowHint(false);
+            playTone('success', soundEnabled);
+            setFeedback({
+              type: 'success',
+              message: 'Bravo ! Tu as trouvé le GNS. Choisis maintenant la personne (je, tu, il, elle, nous, vous, ils, elles) à écrire au-dessus !'
+            });
+          } else {
+            triggerWrong(
+              word.id,
+              `Ce GN n’est pas le sujet ! Pose la question : « ${sentence.gnsQuestion} »`
+            );
+          }
+          return;
+        }
+
+        if (currentStep === 6) {
+          handleDoubtWordClick(word);
+        }
+      };
+
+      // Choix de la personne (je, tu, il, elle, nous, vous, ils, elles) à écrire au-dessus du GNS
+      const handleSelectPronoun = (pronoun) => {
+        if (!isGnsFound || isPronounFound) return;
+        if (pronoun === sentence.gnsPronoun) {
+          setIsPronounFound(true);
+          setShowHint(false);
+          playTone('success', soundEnabled);
+          setFeedback({
+            type: 'success',
+            message:
+              verbSegments.length === 1
+                ? `Super ! « ${pronoun} » est écrit au-dessus du GNS. Choisis maintenant la bonne terminaison du verbe !`
+                : `Super ! « ${pronoun} » est écrit au-dessus du GNS. Choisis maintenant la bonne terminaison de chaque verbe !`
+          });
+        } else {
+          const gnsObj = gnList.find((g) => g.gnId === sentence.gnsId);
+          const gnsCue = gnsObj ? gnsObj.agreementLabel.toLowerCase() : '';
+          triggerChoiceWrong(
+            `pronoun-${pronoun}`,
+            `Pas « ${pronoun} » ! Vérifie le genre et le nombre du GNS${gnsCue ? ` (${gnsCue})` : ''} pour choisir la bonne personne.`
+          );
+        }
+      };
+
+      // Choix de la bonne terminaison pour chaque verbe
+      const handleSelectVerbEnding = (verbSeg, chosenEnding) => {
+        if (!isPronounFound || agreedVerbIds.includes(verbSeg.id)) return;
+        if (chosenEnding === verbSeg.verbEnding) {
+          const nextAgreed = [...agreedVerbIds, verbSeg.id];
+          setAgreedVerbIds(nextAgreed);
+          if (nextAgreed.length === verbSegments.length) {
+            playTone('stepComplete', soundEnabled);
+            setFeedback({
+              type: 'success',
+              message: `Bravo ! « ${sentence.gnsPronoun} » est écrit au-dessus et la bonne terminaison (« -${verbSeg.verbEnding} ») est placée. Passe à l’étape 6 !`
+            });
+          } else {
+            playTone('success', soundEnabled);
+            const rem = verbSegments.length - nextAgreed.length;
+            setFeedback({
+              type: 'success',
+              message: `Bien joué : ${verbSeg.verbStem}${verbSeg.verbEnding} ! Choisis encore la terminaison de ${rem} autre verbe.`
+            });
+          }
+        } else {
+          triggerChoiceWrong(
+            `ending-${verbSeg.id}-${chosenEnding}`,
+            `Essaie encore ! Avec « ${sentence.gnsPronoun} », quelle est la bonne terminaison du verbe « ${verbSeg.dictLemma} » ?`
+          );
+        }
+      };
+
+      const handleClickOutsideWord = (wordSeg) => {
+        if (currentStep === 1) {
+          if (wordSeg.isFirstWord && !foundPunctIds.includes(`cap-${wordSeg.id}`)) {
+            triggerWrong(wordSeg.id, `Presque ! Touche directement la lettre majuscule « ${wordSeg.text.charAt(0)} ».`);
+          } else {
+            triggerWrong(wordSeg.id, 'À l’étape 1, cherche uniquement la majuscule et la ponctuation (, . !).');
+          }
+          return;
+        }
+
+        if (currentStep === 2) {
+          triggerWrong(
+            wordSeg.id,
+            `Non, « ${wordSeg.text} » est un ${wordSeg.roleLabel} : il ne fait pas partie d’un groupe du nom (GN).`
+          );
+          return;
+        }
+
+        if (currentStep === 3) {
+          triggerWrong(
+            wordSeg.id,
+            `« ${wordSeg.text} » est hors des crochets ! Touche le nom noyau à l’intérieur d’un GN encadré [ ].`
+          );
+          return;
+        }
+
+        if (currentStep === 4) {
+          if (wordSeg.isVerb) {
+            if (foundVerbIds.includes(wordSeg.id)) return;
+            const nextVerbs = [...foundVerbIds, wordSeg.id];
+            setFoundVerbIds(nextVerbs);
+            if (nextVerbs.length === verbSegments.length) {
+              playTone('stepComplete', soundEnabled);
+              setFeedback({
+                type: 'success',
+                message:
+                  verbSegments.length === 1
+                    ? `Bravo ! « ${wordSeg.text} » est bien le verbe souligné (ne ${wordSeg.text} pas). Passe à l’étape 5 !`
+                    : `Bravo ! Tous les verbes sont soulignés (${verbSegments.map((v) => v.text).join(' / ')}). Passe à l’étape 5 !`
+              });
+            } else {
+              playTone('success', soundEnabled);
+              const rem = verbSegments.length - nextVerbs.length;
+              setFeedback({
+                type: 'success',
+                message: `Oui ! « ${wordSeg.text} » est un verbe. Trouve encore ${rem} autre verbe dans la phrase !`
+              });
+            }
+          } else {
+            triggerWrong(
+              wordSeg.id,
+              `Non, « ${wordSeg.text} » est un ${wordSeg.roleLabel}, pas un verbe. Essaie d’encadrer par « ne … pas » !`
+            );
+          }
+          return;
+        }
+
+        if (currentStep === 5) {
+          if (isGnsFound) return;
+          if (wordSeg.isVerb) {
+            triggerWrong(
+              wordSeg.id,
+              `Le verbe « ${wordSeg.text} » est déjà souligné ! Touche maintenant le GNS qui répond à : « ${sentence.gnsQuestion} »`
+            );
+          } else {
+            triggerWrong(
+              wordSeg.id,
+              `« ${wordSeg.text} » est un ${wordSeg.roleLabel}. Cherche le groupe du nom sujet (GNS) !`
+            );
+          }
+          return;
+        }
+
+        if (currentStep === 6) {
+          handleDoubtWordClick(wordSeg);
+        }
+      };
+
+      // Statistiques globales
+      const completedCount = Object.keys(completedSentences).length;
+      const totalStars = Object.values(completedSentences).reduce((sum, item) => sum + item.stars, 0);
+      const maxStars = SENTENCES.length * 3;
+      const doubtEntries = Object.entries(doubtCheckedMap);
+
+      /* ==================== ÉCRAN FINAL DE FÉLICITATIONS ==================== */
+      if (isFinished) {
+        return (
+          <div className="rounded-3xl bg-white p-8 sm:p-12 shadow-lg border-2 border-emerald-200 text-center space-y-8 animate-pop">
+            <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-amber-500 text-white shadow-xl shadow-amber-200 animate-float">
+              <IconCrown className="w-12 h-12" />
+            </div>
+
+            <div className="space-y-3">
+              <span className="inline-block rounded-full bg-emerald-100 px-4 py-1.5 text-sm font-extrabold uppercase tracking-wider text-emerald-800">
+                Mission accomplie !
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-bold text-slate-900">
+                Félicitations ! Tu maîtrises les 6 étapes de correction !
+              </h2>
+              <p className="text-lg sm:text-xl text-slate-600 max-w-2xl mx-auto leading-relaxed">
+                Ponctuation, groupes du nom, lunettes d’accord, verbes soulignés, accord avec le GNS et vérification dans Usito : tu as tout réussi comme un vrai détective du français !
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl mx-auto">
+              <div className="rounded-2xl bg-sky-50 p-5 border-2 border-sky-200">
+                <div className="text-sm font-extrabold uppercase text-sky-700">Phrases réussies</div>
+                <div className="mt-1 text-4xl font-black text-sky-900">
+                  {completedCount} / {SENTENCES.length}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-amber-50 p-5 border-2 border-amber-200">
+                <div className="text-sm font-extrabold uppercase text-amber-700">Étoiles récoltées</div>
+                <div className="mt-1 flex items-center justify-center gap-2 text-4xl font-black text-amber-900">
+                  <IconStar className="w-9 h-9 text-amber-400" />
+                  <span>
+                    {totalStars} / {maxStars}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+              <button
+                type="button"
+                onClick={handleRestartAll}
+                className="inline-flex items-center gap-2.5 rounded-2xl bg-indigo-600 px-7 py-4 text-lg font-extrabold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition-all cursor-pointer"
+              >
+                <IconRefresh className="w-6 h-6" />
+                <span>Recommencer les 15 phrases</span>
+              </button>
+              <button
+                type="button"
+                onClick={onBackToDiscovery}
+                className="inline-flex items-center gap-2.5 rounded-2xl bg-slate-100 px-7 py-4 text-lg font-extrabold text-slate-700 border-2 border-slate-200 hover:bg-slate-200 active:scale-95 transition-all cursor-pointer"
+              >
+                <span>Revoir les 6 étapes</span>
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      const currentGnsObj = gnList.find((g) => g.gnId === sentence.gnsId);
+      const currentHintText =
+        currentStep === 1
+          ? sentence.hintStep1
+          : currentStep === 2
+          ? sentence.hintStep2
+          : currentStep === 3
+          ? sentence.hintStep3
+          : currentStep === 4
+          ? sentence.hintStep4
+          : currentStep === 5
+          ? !isGnsFound
+            ? sentence.hintStep5
+            : !isPronounFound
+            ? `Regarde le GNS (${currentGnsObj ? currentGnsObj.agreementLabel.toLowerCase() : ''}) : par quelle personne (je, tu, il, elle, nous, vous, ils, elles) peux-tu le remplacer ?`
+            : `Lis la phrase en remplaçant le GNS par « ${sentence.gnsPronoun} » puis choisis la bonne terminaison ci-dessous.`
+          : sentence.hintStep6;
+
+      const stepItems = [
+        { num: 1, title: 'Ponctuation', colorActive: 'bg-amber-500 text-white border-amber-600' },
+        { num: 2, title: 'Encadrer GN', colorActive: 'bg-blue-600 text-white border-blue-700' },
+        { num: 3, title: 'Lunettes GN', colorActive: 'bg-violet-600 text-white border-violet-700' },
+        { num: 4, title: 'Verbes', colorActive: 'bg-rose-600 text-white border-rose-700' },
+        { num: 5, title: 'Accord GNS', colorActive: 'bg-emerald-600 text-white border-emerald-700' },
+        { num: 6, title: 'Usito (*)', colorActive: 'bg-indigo-600 text-white border-indigo-700' }
+      ];
+
+      return (
+        <div className="space-y-4 pb-8">
+          {/* Barre de progression et navigation rapide */}
+          <div className="rounded-3xl bg-white p-4 sm:p-5 shadow-sm border-2 border-slate-200/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="rounded-2xl bg-indigo-600 px-4 py-1.5 text-base sm:text-lg font-extrabold text-white shadow-sm">
+                  Phrase {currentIndex + 1} / {SENTENCES.length}
+                </span>
+                <span
+                  className={`rounded-full px-3.5 py-1 text-xs sm:text-sm font-extrabold ${
+                    sentence.level === 1
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : sentence.level === 2
+                      ? 'bg-sky-100 text-sky-800'
+                      : 'bg-purple-100 text-purple-800'
+                  }`}
+                >
+                  {sentence.levelLabel}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-1 border border-amber-200 text-amber-800 font-extrabold">
+                  <IconStar className="w-4 h-4 text-amber-400" />
+                  <span>{totalStars}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSentencePicker((prev) => !prev)}
+                  className="rounded-xl bg-slate-100 px-3.5 py-1.5 text-xs sm:text-sm font-extrabold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+                >
+                  {showSentencePicker ? 'Fermer la liste ▲' : 'Choisir une phrase ▼'}
+                </button>
+              </div>
+            </div>
+
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-500 via-rose-500 to-indigo-600 transition-all duration-500"
+                style={{ width: `${((currentIndex + (isStep6Complete ? 1 : currentStep / 6)) / SENTENCES.length) * 100}%` }}
+              />
+            </div>
+
+            {showSentencePicker && (
+              <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-15 gap-2 pt-1 animate-pop">
+                {SENTENCES.map((s, idx) => {
+                  const isDone = Boolean(completedSentences[idx]);
+                  const isCurrent = idx === currentIndex;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => goToSentence(idx)}
+                      className={`flex flex-col items-center justify-center rounded-xl py-2 px-1 text-sm font-extrabold border-2 transition-all cursor-pointer ${
+                        isCurrent
+                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-md scale-105'
+                          : isDone
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{idx + 1}</span>
+                      {isDone && <span className="text-[10px] leading-none">★</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Indicateur compact des 6 étapes */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {stepItems.map((st) => {
+              const isActive = currentStep === st.num;
+              const isPast = currentStep > st.num || (st.num === 6 && isStep6Complete);
+              return (
+                <div
+                  key={st.num}
+                  className={`flex items-center gap-2 rounded-2xl px-3 py-2.5 border-2 transition-all ${
+                    isActive
+                      ? `${st.colorActive} shadow-md scale-[1.01]`
+                      : isPast
+                      ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                      : 'bg-white text-slate-400 border-slate-200'
+                  }`}
+                >
+                  <div
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sm font-black ${
+                      isActive
+                        ? 'bg-white/25 text-white'
+                        : isPast
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-slate-100 text-slate-400'
+                    }`}
+                  >
+                    {isPast ? <IconCheck className="w-4 h-4" /> : st.num}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-85 leading-none">
+                      Étape {st.num}
+                    </div>
+                    <div className="text-xs sm:text-sm font-bold truncate mt-0.5">{st.title}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Tableau principal très aéré pour la phrase interactive */}
+          <div className="rounded-3xl bg-white p-5 sm:p-8 shadow-md border-2 border-indigo-100 space-y-6">
+            {/* Sous-compteur d'objectifs + Bouton indice */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {currentStep === 1 && (
+                  <>
+                    <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-amber-800 mr-1">
+                      À toucher :
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs sm:text-sm font-extrabold border ${
+                        foundPunctIds.includes(expectedCapKey)
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : 'bg-amber-50 text-amber-800 border-amber-300'
+                      }`}
+                    >
+                      {foundPunctIds.includes(expectedCapKey) ? '✓' : '○'} Majuscule
+                    </span>
+                    {punctSegments.map((p) => {
+                      const found = foundPunctIds.includes(p.id);
+                      const label = p.punctKind === 'virgule' ? 'Virgule ( , )' : `Point ( ${p.text} )`;
+                      return (
+                        <span
+                          key={p.id}
+                          className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs sm:text-sm font-extrabold border ${
+                            found
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-amber-50 text-amber-800 border-amber-300'
+                          }`}
+                        >
+                          {found ? '✓' : '○'} {label}
+                        </span>
+                      );
+                    })}
+                  </>
+                )}
+
+                {currentStep === 2 && (
+                  <span className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3.5 py-1 text-sm font-extrabold text-blue-800 border border-blue-200">
+                    Groupes du nom encadrés : {framedGnIds.length} / {gnList.length}
+                  </span>
+                )}
+
+                {currentStep === 3 && (
+                  <span className="inline-flex items-center gap-2 rounded-full bg-violet-50 px-3.5 py-1 text-sm font-extrabold text-violet-800 border border-violet-200">
+                    Noyaux (chefs) trouvés : {foundNucleusGnIds.length} / {gnList.length}
+                  </span>
+                )}
+
+                {currentStep === 4 && (
+                  <span className="inline-flex items-center gap-2 rounded-full bg-rose-50 px-3.5 py-1 text-sm font-extrabold text-rose-800 border border-rose-200">
+                    Verbes soulignés : {foundVerbIds.length} / {verbSegments.length}
+                  </span>
+                )}
+
+                {currentStep === 5 && (
+                  <span className="inline-flex flex-wrap items-center gap-2 rounded-full bg-emerald-50 px-3.5 py-1.5 text-sm sm:text-base font-extrabold text-emerald-900 border border-emerald-300">
+                    <span>❓ {sentence.gnsQuestion}</span>
+                    {isPronounFound && (
+                      <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs text-white">
+                        Personne : {sentence.gnsPronoun}
+                      </span>
+                    )}
+                    {isGnsFound && !isPronounFound && (
+                      <span className="rounded-full bg-emerald-200 px-2.5 py-0.5 text-xs text-emerald-950">
+                        GNS ✓ → choisis la personne
+                      </span>
+                    )}
+                  </span>
+                )}
+
+                {currentStep === 6 && (
+                  <span className="inline-flex flex-wrap items-center gap-2 rounded-full bg-indigo-50 px-3.5 py-1.5 text-sm font-extrabold text-indigo-900 border border-indigo-200">
+                    <span>Astérisques (*) cibles : {starredTargetsCount} / {doubtTargetWords.length}</span>
+                    <span className="text-indigo-400">•</span>
+                    <span>Vérifiés dans Usito : {verifiedTargetsCount} / {doubtTargetWords.length}</span>
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowHint((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-3.5 py-2 text-xs sm:text-sm font-extrabold text-amber-900 border border-amber-300 hover:bg-amber-200 active:scale-95 transition-all cursor-pointer"
+              >
+                <IconLightbulb className="w-4 h-4 text-amber-600" />
+                <span>{showHint ? 'Masquer l’indice' : 'Besoin d’un indice ?'}</span>
+              </button>
+            </div>
+
+            {showHint && (
+              <div className="rounded-2xl bg-amber-50 p-4 border-2 border-amber-300 text-amber-950 flex items-start gap-3 animate-pop">
+                <span className="text-2xl leading-none">🟡</span>
+                <p className="text-sm sm:text-base font-bold leading-relaxed break-words">
+                  Indice : {currentHintText}
+                </p>
+              </div>
+            )}
+
+            {/* ZONE DE LA PHRASE */}
+            <div className="relative min-h-[180px] rounded-3xl bg-slate-50/90 px-4 sm:px-8 pt-16 sm:pt-20 pb-12 border-2 border-dashed border-slate-200 flex flex-wrap items-baseline justify-center gap-x-3 sm:gap-x-4 gap-y-16 text-2xl sm:text-3xl leading-relaxed">
+              {sentence.segments.map((seg) => {
+                // 1) Segment GN
+                if (seg.type === 'gn') {
+                  const isFramed = currentStep >= 2 && framedGnIds.includes(seg.gnId);
+                  const isNucleusFound = currentStep >= 3 && foundNucleusGnIds.includes(seg.gnId);
+                  const isThisGns = seg.gnId === sentence.gnsId;
+                  return (
+                    <span key={seg.gnId} className="relative z-20 inline-flex">
+                      <GnBlock
+                        gn={seg}
+                        currentStep={currentStep}
+                        foundPunctIds={foundPunctIds}
+                        selectedGnWords={selectedGnWords}
+                        isGnFramed={isFramed}
+                        isNucleusFound={isNucleusFound}
+                        isGnsMatched={isGnsFound && isThisGns}
+                        pronounAbove={isPronounFound && isThisGns ? sentence.gnsPronoun : ''}
+                        doubtCheckedMap={doubtCheckedMap}
+                        wrongTokenKey={wrongTokenKey}
+                        onClickCapital={handleClickCapital}
+                        onClickWord={handleClickGnWord}
+                      />
+                    </span>
+                  );
+                }
+
+                // 2) Segment Ponctuation (, . !)
+                if (seg.type === 'punct') {
+                  const isFound = foundPunctIds.includes(seg.id);
+                  const isWrong = wrongTokenKey === seg.id;
+                  return (
+                    <button
+                      key={seg.id}
+                      type="button"
+                      onClick={() => handleClickPunct(seg)}
+                      className={`relative z-20 -ml-2 inline-flex items-center justify-center rounded-xl min-w-[40px] px-2 py-1 font-black transition-all duration-200 cursor-pointer select-none ${
+                        isWrong
+                          ? 'animate-shake bg-rose-100 text-rose-700 ring-2 ring-rose-500'
+                          : isFound
+                          ? currentStep === 1
+                            ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-600 shadow-sm animate-pop'
+                            : 'text-amber-600 bg-amber-50'
+                          : currentStep === 1
+                          ? 'bg-white text-slate-800 ring-2 ring-amber-200 hover:bg-amber-100 hover:ring-amber-400 active:scale-95 shadow-sm'
+                          : 'text-slate-700'
+                      }`}
+                    >
+                      {seg.text}
+                    </button>
+                  );
+                }
+
+                // 3) Segment Mot hors GN (verbe, adverbe, conjonction)
+                const isWrong = wrongTokenKey === seg.id;
+                const capKey = `cap-${seg.id}`;
+                const isCapFound = foundPunctIds.includes(capKey);
+                const isVerbUnderlined = seg.isVerb && foundVerbIds.includes(seg.id);
+                const isVerbAgreed = seg.isVerb && agreedVerbIds.includes(seg.id);
+                const doubtInfo = doubtCheckedMap[seg.id];
+
+                let outsideClasses =
+                  'relative z-20 inline-flex flex-col items-center cursor-pointer select-none ';
+
+                let innerWordClasses =
+                  'inline-flex items-baseline rounded-xl px-2 py-1 font-bold transition-all duration-200 ';
+
+                if (isWrong) {
+                  innerWordClasses += 'animate-shake bg-rose-100 text-rose-800 ring-2 ring-rose-500 ';
+                } else if (doubtInfo && currentStep === 6) {
+                  innerWordClasses += doubtInfo.isTarget
+                    ? 'bg-indigo-100 text-indigo-950 font-extrabold ring-2 ring-indigo-500 '
+                    : 'bg-amber-100 text-amber-950 font-bold ring-2 ring-amber-400 ';
+                  if (isVerbUnderlined) innerWordClasses += 'verb-underlined ';
+                } else if (isVerbUnderlined) {
+                  innerWordClasses += isVerbAgreed
+                    ? 'verb-underlined bg-emerald-50 text-emerald-950 font-extrabold '
+                    : 'verb-underlined bg-rose-50 text-rose-800 font-extrabold ';
+                  if (currentStep === 6) innerWordClasses += 'hover:ring-2 hover:ring-indigo-400 ';
+                } else if (currentStep === 4) {
+                  innerWordClasses += 'text-slate-800 hover:bg-rose-100 hover:text-rose-900 hover:ring-2 hover:ring-rose-300 ';
+                } else if (currentStep === 6) {
+                  innerWordClasses += 'text-slate-800 hover:bg-indigo-50 hover:ring-2 hover:ring-indigo-400 ';
+                } else {
+                  innerWordClasses += 'text-slate-800 hover:bg-slate-200/70 ';
+                }
+
+                return (
+                  <span
+                    key={seg.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleClickOutsideWord(seg)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleClickOutsideWord(seg);
+                      }
+                    }}
+                    className={outsideClasses}
+                  >
+                    {/* Astérisque * en position absolue (ne décale jamais la ligne de base) */}
+                    {doubtInfo && (
+                      <span
+                        title={doubtInfo.verified ? 'Vérifié dans Usito' : 'À vérifier dans Usito'}
+                        className={`pointer-events-none absolute -top-7 left-1/2 z-30 inline-flex items-center justify-center rounded-full px-1.5 min-w-[26px] h-6 text-xl font-black leading-none shadow-md border animate-asterisk ${
+                          doubtInfo.verified
+                            ? 'bg-emerald-500 text-white border-emerald-600'
+                            : doubtInfo.isTarget
+                            ? 'bg-indigo-600 text-white border-indigo-700'
+                            : 'bg-amber-400 text-amber-950 border-amber-500'
+                        }`}
+                      >
+                        {doubtInfo.verified ? '*✓' : '*'}
+                      </span>
+                    )}
+
+                    <span className={innerWordClasses}>
+                      {seg.isFirstWord ? (
+                        <>
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
+                              if (currentStep === 1) {
+                                e.stopPropagation();
+                                handleClickCapital(seg.id);
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (currentStep === 1 && (e.key === 'Enter' || e.key === ' ')) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleClickCapital(seg.id);
+                              }
+                            }}
+                            className={`inline-block rounded-lg transition-all duration-200 ${
+                              isCapFound
+                                ? currentStep === 1
+                                  ? 'bg-amber-400 text-amber-950 px-2 py-0.5 ring-2 ring-amber-600 font-black shadow-sm animate-pop'
+                                  : 'underline decoration-amber-500 decoration-4 underline-offset-4'
+                                : currentStep === 1
+                                ? 'px-1.5 py-0.5 hover:bg-amber-200 hover:ring-2 hover:ring-amber-400 cursor-pointer'
+                                : ''
+                            }`}
+                          >
+                            {seg.text.charAt(0)}
+                          </span>
+                          <span>{seg.text.slice(1)}</span>
+                        </>
+                      ) : isVerbUnderlined && isPronounFound ? (
+                        <span className="inline-flex items-baseline">
+                          <span>{seg.verbStem}</span>
+                          {isVerbAgreed ? (
+                            <span className="ml-0.5 rounded-md bg-emerald-600 px-1 font-black text-white shadow-sm animate-pop">
+                              {seg.verbEnding}
+                            </span>
+                          ) : (
+                            <span className="ml-1 inline-flex items-center justify-center rounded-md border-2 border-dashed border-emerald-500 bg-emerald-50 px-2.5 text-emerald-700 font-black">
+                              ___
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span>{seg.text}</span>
+                      )}
+                    </span>
+
+                    {/* Petit badge sous le verbe souligné */}
+                    {isVerbUnderlined && (
+                      <span
+                        className={`mt-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${
+                          isVerbAgreed
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                        }`}
+                      >
+                        Verbe
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+
+            {/* PANNEAU INTERACTIF ÉTAPE 5 : Écrire la personne au-dessus + mettre la bonne terminaison */}
+            {currentStep === 5 && isGnsFound && (
+              <div className="rounded-2xl bg-emerald-50/75 p-4 sm:p-5 border-2 border-emerald-200 space-y-4 animate-pop">
+                {!isPronounFound ? (
+                  <div className="space-y-3">
+                    <div className="text-sm sm:text-base font-extrabold text-emerald-950">
+                      1. Quelle personne écris-tu au-dessus du GNS ?
+                    </div>
+                    <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                      {PRONOUN_OPTIONS.map((pronoun) => {
+                        const isWrongChoice = wrongChoiceKey === `pronoun-${pronoun}`;
+                        return (
+                          <button
+                            key={pronoun}
+                            type="button"
+                            onClick={() => handleSelectPronoun(pronoun)}
+                            className={`rounded-2xl px-3 py-2.5 sm:py-3 text-base sm:text-lg font-black border-2 transition-all cursor-pointer active:scale-95 ${
+                              isWrongChoice
+                                ? 'animate-shake bg-rose-100 text-rose-800 border-rose-500'
+                                : 'bg-white text-emerald-900 border-emerald-300 hover:bg-emerald-600 hover:text-white hover:border-emerald-700 shadow-sm'
+                            }`}
+                          >
+                            {pronoun}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="inline-flex items-center gap-2 rounded-xl bg-emerald-100 px-3 py-1.5 text-sm font-extrabold text-emerald-900 border border-emerald-300">
+                      <IconCheck className="w-4 h-4 shrink-0" />
+                      <span>
+                        Personne écrite au-dessus du GNS : <strong className="underline">{sentence.gnsPronoun}</strong>
+                      </span>
+                    </div>
+
+                    <div className="text-sm sm:text-base font-extrabold text-emerald-950">
+                      2. {verbSegments.length === 1
+                        ? 'Mets la bonne terminaison au verbe :'
+                        : 'Mets la bonne terminaison à chaque verbe :'}
+                    </div>
+
+                    <div className={`grid gap-3 ${verbSegments.length > 1 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+                      {verbSegments.map((verbSeg) => {
+                        const isAgreed = agreedVerbIds.includes(verbSeg.id);
+                        return (
+                          <div
+                            key={verbSeg.id}
+                            className={`rounded-2xl bg-white p-3.5 border-2 flex flex-wrap items-center justify-between gap-3 ${
+                              isAgreed ? 'border-emerald-400' : 'border-emerald-200'
+                            }`}
+                          >
+                            <div className="text-lg sm:text-xl font-black text-slate-900">
+                              <span className="text-emerald-700 mr-2">{sentence.gnsPronoun}</span>
+                              <span>{verbSeg.verbStem}</span>
+                              {isAgreed ? (
+                                <span className="ml-0.5 rounded-md bg-emerald-600 px-1.5 text-white">
+                                  {verbSeg.verbEnding}
+                                </span>
+                              ) : (
+                                <span className="ml-0.5 rounded-md border-2 border-dashed border-emerald-400 bg-emerald-50 px-2 text-emerald-600">
+                                  ___
+                                </span>
+                              )}
+                            </div>
+
+                            {isAgreed ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs sm:text-sm font-extrabold text-emerald-800">
+                                <IconCheck className="w-4 h-4 shrink-0" />
+                                <span>Terminaison « -{verbSeg.verbEnding} » ✓</span>
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {verbSeg.verbEndingChoices.map((endingOption) => {
+                                  const isWrongEnding = wrongChoiceKey === `ending-${verbSeg.id}-${endingOption}`;
+                                  return (
+                                    <button
+                                      key={endingOption}
+                                      type="button"
+                                      onClick={() => handleSelectVerbEnding(verbSeg, endingOption)}
+                                      className={`rounded-xl px-4 py-2 text-base sm:text-lg font-black border-2 transition-all cursor-pointer active:scale-95 ${
+                                        isWrongEnding
+                                          ? 'animate-shake bg-rose-100 text-rose-800 border-rose-500'
+                                          : 'bg-emerald-50 text-emerald-950 border-emerald-300 hover:bg-emerald-600 hover:text-white hover:border-emerald-700'
+                                      }`}
+                                    >
+                                      -{endingOption}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* CARNET USITO — Affiché à l'étape 6 dès qu'un astérisque * est posé */}
+            {currentStep === 6 && doubtEntries.length > 0 && (
+              <div className="rounded-2xl bg-indigo-50/70 p-4 sm:p-5 border-2 border-indigo-200 space-y-3 animate-pop">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-indigo-950 font-extrabold text-base sm:text-lg">
+                    <IconBook className="w-5 h-5 text-indigo-600" />
+                    <span>Carnet de doute orthographique — Validation dans Usito</span>
+                  </div>
+                  <a
+                    href="https://usito.usherbrooke.ca/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors"
+                  >
+                    <span>Accueil Usito</span>
+                    <IconExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {doubtEntries.map(([wordId, info]) => (
+                    <div
+                      key={wordId}
+                      className={`rounded-2xl bg-white p-3.5 border-2 flex flex-col justify-between gap-2.5 ${
+                        info.verified
+                          ? 'border-emerald-300'
+                          : info.isTarget
+                          ? 'border-indigo-300'
+                          : 'border-amber-300'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-lg font-black text-slate-900">
+                            <span className={info.verified ? 'text-emerald-600' : info.isTarget ? 'text-indigo-600' : 'text-amber-500'}>
+                              *
+                            </span>{' '}
+                            {info.wordText}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                              info.verified
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : info.isTarget
+                                ? 'bg-indigo-100 text-indigo-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {info.verified
+                              ? 'Vérifié ✓'
+                              : info.isTarget
+                              ? 'Mot cible'
+                              : 'Doute personnel'}
+                          </span>
+                        </div>
+                        {info.reason ? (
+                          <p className="text-xs sm:text-sm font-semibold text-slate-600 leading-snug">
+                            💡 {info.reason}
+                          </p>
+                        ) : (
+                          <p className="text-xs sm:text-sm font-semibold text-slate-600 leading-snug">
+                            Bon réflexe ! Consulte la fiche « {info.lemma} » dans Usito pour être certain.
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={getUsitoUrl(info.lemma)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => markWordVerified(wordId)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs sm:text-sm font-extrabold text-white hover:bg-indigo-700 active:scale-95 transition-all"
+                        >
+                          <IconBook className="w-4 h-4 shrink-0" />
+                          <span>Ouvrir dans Usito</span>
+                          <IconExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        </a>
+
+                        {!info.verified && (
+                          <button
+                            type="button"
+                            onClick={() => markWordVerified(wordId)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-2 text-xs sm:text-sm font-extrabold text-emerald-800 border border-emerald-300 hover:bg-emerald-100 active:scale-95 transition-all cursor-pointer"
+                          >
+                            <IconCheck className="w-4 h-4 shrink-0" />
+                            <span>J’ai vérifié</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Bandeau de rétroaction immédiate */}
+            <div
+              className={`rounded-2xl p-4 border-2 flex items-center gap-3.5 transition-all ${
+                feedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                  : feedback.type === 'error'
+                  ? 'bg-rose-50 border-rose-300 text-rose-950'
+                  : 'bg-sky-50 border-sky-200 text-sky-950'
+              }`}
+            >
+              <span className="text-2xl shrink-0 leading-none" aria-hidden="true">
+                {feedback.type === 'success' ? '🟢' : feedback.type === 'error' ? '🔴' : '👉'}
+              </span>
+              <p className="text-sm sm:text-lg font-bold leading-snug break-words">
+                {feedback.message}
+              </p>
+            </div>
+
+            {/* Barre d'actions en bas du simulateur */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handlePrevSentence}
+                  disabled={currentIndex === 0}
+                  className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm sm:text-base font-extrabold border-2 transition-all ${
+                    currentIndex === 0
+                      ? 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100 active:scale-95 cursor-pointer'
+                  }`}
+                >
+                  <IconArrowLeft className="w-5 h-5" />
+                  <span>Précédente</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={resetQuestionState}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-3 text-sm sm:text-base font-extrabold text-slate-600 border-2 border-slate-200 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
+                >
+                  <IconRefresh className="w-5 h-5" />
+                  <span>Recommencer</span>
+                </button>
+              </div>
+
+              <div>
+                {currentStep === 1 && isStep1Complete && (
+                  <button
+                    type="button"
+                    onClick={() => advanceToStep(2)}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3.5 text-base sm:text-lg font-extrabold text-white shadow-lg shadow-blue-200 hover:bg-blue-700 active:scale-95 transition-all animate-pop cursor-pointer"
+                  >
+                    <span>Étape 2 : Les GN</span>
+                    <IconArrowRight className="w-5 h-5" />
+                  </button>
+                )}
+
+                {currentStep === 2 && isStep2Complete && (
+                  <button
+                    type="button"
+                    onClick={() => advanceToStep(3)}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-violet-600 px-6 py-3.5 text-base sm:text-lg font-extrabold text-white shadow-lg shadow-violet-200 hover:bg-violet-700 active:scale-95 transition-all animate-pop cursor-pointer"
+                  >
+                    <span>Étape 3 : Lunettes GN</span>
+                    <IconArrowRight className="w-5 h-5" />
+                  </button>
+                )}
+
+                {currentStep === 3 && isStep3Complete && (
+                  <button
+                    type="button"
+                    onClick={() => advanceToStep(4)}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 px-6 py-3.5 text-base sm:text-lg font-extrabold text-white shadow-lg shadow-rose-200 hover:bg-rose-700 active:scale-95 transition-all animate-pop cursor-pointer"
+                  >
+                    <span>Étape 4 : Les verbes</span>
+                    <IconArrowRight className="w-5 h-5" />
+                  </button>
+                )}
+
+                {currentStep === 4 && isStep4Complete && (
+                  <button
+                    type="button"
+                    onClick={() => advanceToStep(5)}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-6 py-3.5 text-base sm:text-lg font-extrabold text-white shadow-lg shadow-emerald-200 hover:bg-emerald-700 active:scale-95 transition-all animate-pop cursor-pointer"
+                  >
+                    <span>Étape 5 : Accord GNS</span>
+                    <IconArrowRight className="w-5 h-5" />
+                  </button>
+                )}
+
+                {currentStep === 5 && isStep5Complete && (
+                  <button
+                    type="button"
+                    onClick={() => advanceToStep(6)}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3.5 text-base sm:text-lg font-extrabold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition-all animate-pop cursor-pointer"
+                  >
+                    <span>Étape 6 : Usito (*)</span>
+                    <IconArrowRight className="w-5 h-5" />
+                  </button>
+                )}
+
+                {currentStep === 6 && isStep6Complete && (
+                  <button
+                    type="button"
+                    onClick={handleNextSentence}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 px-7 py-3.5 text-base sm:text-lg font-extrabold text-white shadow-lg shadow-emerald-200 hover:from-emerald-600 hover:to-teal-700 active:scale-95 transition-all animate-pop cursor-pointer"
+                  >
+                    <span>
+                      {currentIndex < SENTENCES.length - 1
+                        ? 'Phrase suivante'
+                        : 'Voir mon bilan final'}
+                    </span>
+                    <IconArrowRight className="w-5 h-5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    /* =========================================================================
+       7. GESTIONNAIRE D'ERREURS REACT (Error Boundary)
+       ========================================================================= */
+    class ErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { hasError: false };
+      }
+      static getDerivedStateFromError() {
+        return { hasError: true };
+      }
+      render() {
+        if (this.state.hasError) {
+          return (
+            <div className="min-h-screen flex items-center justify-center p-6">
+              <div className="max-w-md rounded-3xl bg-white p-8 shadow-lg border-2 border-rose-200 text-center space-y-4">
+                <h1 className="text-2xl font-bold text-slate-900">Oups ! Une petite erreur est survenue.</h1>
+                <p className="text-slate-600">Recharge l’activité pour reprendre ton entraînement.</p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="rounded-2xl bg-indigo-600 px-6 py-3 font-extrabold text-white hover:bg-indigo-700 cursor-pointer"
+                >
+                  Recharger
+                </button>
+              </div>
+            </div>
+          );
+        }
+        return this.props.children;
+      }
+    }
+
+    /* =========================================================================
+       8. COMPOSANT PRINCIPAL : APP
+       ========================================================================= */
+    const App = () => {
+      const [activeTab, setActiveTab] = useState('decouverte'); // 'decouverte' | 'simulateur'
+      const [soundEnabled, setSoundEnabled] = useState(true);
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* En-tête de l'application (Compact, clair et adapté à la présentation sur TNI) */}
+          <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b-2 border-slate-200/80 shadow-sm">
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-5 py-2.5 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+              {/* Titre et badge */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white text-xl font-black shadow-md shadow-indigo-200">
+                    ✓
+                  </div>
+                  <div>
+                    <h1 className="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">
+                      Mon code de correction
+                    </h1>
+                    <p className="text-xs font-bold text-slate-500">
+                      Français • 4e année • Corriger et développer le doute orthographique
+                    </p>
+                  </div>
+                </div>
+
+                {/* Bouton Son sur mobile */}
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((prev) => !prev)}
+                  aria-label={soundEnabled ? 'Désactiver le son' : 'Activer le son'}
+                  className="md:hidden inline-flex items-center justify-center rounded-xl p-2 bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                >
+                  {soundEnabled ? <IconSoundOn className="w-5 h-5" /> : <IconSoundOff className="w-5 h-5" />}
+                </button>
+              </div>
+
+              {/* Onglets de navigation + Bouton Son desktop */}
+              <div className="flex flex-wrap items-center gap-2">
+                <nav className="flex flex-1 sm:flex-initial rounded-2xl bg-slate-100 p-1 gap-1" aria-label="Navigation principale">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('decouverte')}
+                    className={`flex-1 sm:flex-initial rounded-xl px-4 py-2 text-sm sm:text-base font-extrabold transition-all cursor-pointer ${
+                      activeTab === 'decouverte'
+                        ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    1. Découverte (6 étapes)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('simulateur')}
+                    className={`flex-1 sm:flex-initial rounded-xl px-4 py-2 text-sm sm:text-base font-extrabold transition-all cursor-pointer ${
+                      activeTab === 'simulateur'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    2. Simulateur (15 phrases)
+                  </button>
+                </nav>
+
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((prev) => !prev)}
+                  title={soundEnabled ? 'Désactiver les sons' : 'Activer les sons'}
+                  className="hidden md:inline-flex items-center gap-2 rounded-xl p-2.5 bg-slate-100 text-slate-700 font-bold hover:bg-slate-200 transition-colors cursor-pointer"
+                >
+                  {soundEnabled ? <IconSoundOn className="w-5 h-5 text-indigo-600" /> : <IconSoundOff className="w-5 h-5 text-slate-400" />}
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Contenu principal fluide */}
+          <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 pt-3 sm:pt-4">
+            {activeTab === 'decouverte' ? (
+              <DiscoveryTab
+                soundEnabled={soundEnabled}
+                onStartSimulator={() => {
+                  setActiveTab('simulateur');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            ) : (
+              <SimulatorTab
+                soundEnabled={soundEnabled}
+                onBackToDiscovery={() => {
+                  setActiveTab('decouverte');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            )}
+          </main>
+        </div>
+      );
+    };
+
+    // Rendu React 18
+    const rootElement = document.getElementById('root');
+    const root = ReactDOM.createRoot(rootElement);
+    root.render(
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    );
+  </script>
+</body>
+</html>
